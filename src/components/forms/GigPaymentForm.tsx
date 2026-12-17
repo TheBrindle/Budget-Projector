@@ -1,9 +1,13 @@
 'use client';
 
+import { parseDate } from '@/lib/schedule';
 import { useState, useMemo } from 'react';
 import { Income, ScheduledPayment } from '@/lib/types';
 
 interface GigPaymentFormProps {
+  review?: boolean;
+  preview?:(date:string,amount:number)=>React.ReactNode;
+  defaultDate?: string;
   gigSources: Income[];  // All gig income sources
   selectedSourceId?: string;  // Pre-selected source (for quick-log from source card)
   payment?: ScheduledPayment;  // For editing existing payment
@@ -40,16 +44,23 @@ const getNextPayoutDay = (payoutDay: string, fromDate?: Date): string => {
   return `${nextDate.getFullYear()}-${String(nextDate.getMonth() + 1).padStart(2, '0')}-${String(nextDate.getDate()).padStart(2, '0')}`;
 };
 
-export default function GigPaymentForm({ gigSources, selectedSourceId, payment, onSave, onClose }: GigPaymentFormProps) {
+export default function GigPaymentForm({ preview, review, defaultDate, gigSources, selectedSourceId, payment, onSave, onClose }: GigPaymentFormProps) {
+  function payoutDate(day:string) {
+    const anchor = defaultDate ? parseDate(defaultDate) : new Date();
+    if (defaultDate?.endsWith('-01')) anchor.setDate(0);
+    return getNextPayoutDay(day,anchor);
+  }
+
   // Determine initial date based on selected source's payout day
   const getInitialDate = () => {
     if (payment?.date) return payment.date;
 
     const source = gigSources.find(s => s.id === selectedSourceId);
     if (source?.payoutDay) {
-      return getNextPayoutDay(source.payoutDay);
+      return payoutDate(source.payoutDay);
     }
 
+    if (defaultDate) return defaultDate;
     const today = new Date();
     return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   };
@@ -68,7 +79,7 @@ export default function GigPaymentForm({ gigSources, selectedSourceId, payment, 
 
     // Only auto-update date if not editing an existing payment
     if (!payment && source?.payoutDay) {
-      newDate = getNextPayoutDay(source.payoutDay);
+      newDate = payoutDate(source.payoutDay);
     }
 
     setForm({ ...form, sourceId: newSourceId, date: newDate });
@@ -80,7 +91,7 @@ export default function GigPaymentForm({ gigSources, selectedSourceId, payment, 
   );
 
   const handleSave = () => {
-    if (!form.sourceId || !form.amount || !form.date) return;
+    if (!form.sourceId || !(Number(form.amount)>0) || !form.date) return;
     onSave(form.sourceId, {
       date: form.date,
       amount: parseFloat(form.amount),
@@ -91,7 +102,7 @@ export default function GigPaymentForm({ gigSources, selectedSourceId, payment, 
   return (
     <div>
       <div className="p-4 space-y-4">
-        {gigSources.length > 1 && (
+        {!payment && gigSources.length > 1 && (
           <div>
             <label className="text-xs text-gray-500 uppercase block mb-1">Gig Source</label>
             <select
@@ -143,6 +154,7 @@ export default function GigPaymentForm({ gigSources, selectedSourceId, payment, 
           )}
         </div>
 
+        {payment && Number(form.amount)>0 && preview?.(form.date,Number(form.amount))}
         <div>
           <label className="text-xs text-gray-500 uppercase block mb-1">Note (Optional)</label>
           <input
@@ -159,10 +171,10 @@ export default function GigPaymentForm({ gigSources, selectedSourceId, payment, 
         <button
           type="button"
           onClick={handleSave}
-          disabled={!form.sourceId || !form.amount || !form.date}
+          disabled={!form.sourceId || !(Number(form.amount)>0) || !form.date}
           className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-medium disabled:opacity-50"
         >
-          {payment ? 'Update' : 'Log Payment'}
+          {review ? 'Review impact' : payment ? 'Update' : 'Log Payment'}
         </button>
       </div>
     </div>

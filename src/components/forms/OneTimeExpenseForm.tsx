@@ -1,5 +1,6 @@
 'use client';
 
+import { formatDateStr } from '@/lib/schedule';
 import { useState } from 'react';
 import { Expense } from '@/lib/types';
 
@@ -18,22 +19,26 @@ const categories = [
 ];
 
 interface OneTimeExpenseFormProps {
+  preview?:(date:string,amount:number)=>React.ReactNode;
+  review?: boolean;
   expense: Expense | null;
   onSave: (data: Omit<Expense, 'id'>) => void;
   onClose: () => void;
   defaultDate?: string; // YYYY-MM-DD format
 }
 
-export default function OneTimeExpenseForm({ expense, onSave, onClose, defaultDate }: OneTimeExpenseFormProps) {
+export default function OneTimeExpenseForm({ preview, review, expense, onSave, onClose, defaultDate }: OneTimeExpenseFormProps) {
   const [form, setForm] = useState({
     name: expense?.name || '',
     amount: expense?.amount?.toString() || '',
-    date: expense?.date || defaultDate || new Date().toISOString().split('T')[0],
+    date: expense?.date || defaultDate || formatDateStr(new Date()),
     category: expense?.category || 'other'
   });
 
+  const isValid = form.name.trim() && form.date && Number(form.amount) > 0 && Number.isFinite(Number(form.amount));
+
   const handleSave = () => {
-    if (!form.name || !form.amount) return;
+    if (!isValid) return;
     onSave({ name: form.name, amount: parseFloat(form.amount), frequency: 'once', date: form.date, category: form.category });
   };
 
@@ -58,10 +63,11 @@ export default function OneTimeExpenseForm({ expense, onSave, onClose, defaultDa
           <label className="text-xs text-gray-500 uppercase block mb-1">Date</label>
           <input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} className="w-full p-3 bg-gray-800 border border-gray-700 rounded-lg text-white" />
         </div>
+        {isValid && preview?.(form.date,Number(form.amount))}
       </div>
       <div className="flex justify-end gap-3 p-4 border-t border-gray-800">
         <button type="button" onClick={onClose} className="px-4 py-2 bg-gray-800 text-white rounded-lg">Cancel</button>
-        <button type="button" onClick={handleSave} disabled={!form.name || !form.amount} className="px-4 py-2 bg-orange-600 text-white rounded-lg font-medium disabled:opacity-50">Save</button>
+        <button type="button" onClick={handleSave} disabled={!isValid} className="px-4 py-2 bg-orange-600 text-white rounded-lg font-medium disabled:opacity-50">{review ? 'Review impact' : 'Save'}</button>
       </div>
     </div>
   );

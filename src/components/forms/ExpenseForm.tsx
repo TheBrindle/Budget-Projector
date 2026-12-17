@@ -1,7 +1,8 @@
 'use client';
 
+import { formatDateStr } from '@/lib/schedule';
 import { useState, useEffect, useMemo } from 'react';
-import { Expense, SplitConfig } from '@/lib/types';
+import { Expense } from '@/lib/types';
 import { projectPayoff, paymentCadenceLabel, resolveInterestMethod } from '@/lib/payoff';
 
 const formatCurrency = (amount: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount);
@@ -21,18 +22,19 @@ const categories = [
 ];
 
 interface ExpenseFormProps {
+  review?: boolean;
   expense: Expense | null;
   onSave: (data: Omit<Expense, 'id'>) => void;
   onClose: () => void;
   defaultMonth?: string; // YYYY-MM format
 }
 
-export default function ExpenseForm({ expense, onSave, onClose, defaultMonth }: ExpenseFormProps) {
+export default function ExpenseForm({ review, expense, onSave, onClose, defaultMonth }: ExpenseFormProps) {
   // For new expense, use defaultMonth with day 1; for existing, use stored date
   const getInitialStartDate = () => {
     if (expense?.startDate) return expense.startDate;
     if (defaultMonth) return `${defaultMonth}-01`;
-    return new Date().toISOString().split('T')[0];
+    return formatDateStr(new Date());
   };
 
   const [form, setForm] = useState({
@@ -54,7 +56,7 @@ export default function ExpenseForm({ expense, onSave, onClose, defaultMonth }: 
     expense?.creditCard?.currentBalance?.toString() ?? expense?.creditCard?.totalDebt?.toString() ?? ''
   );
   const [balanceAsOfDate, setBalanceAsOfDate] = useState(
-    expense?.creditCard?.balanceAsOfDate || new Date().toISOString().split('T')[0]
+    expense?.creditCard?.balanceAsOfDate || formatDateStr(new Date())
   );
   const [apr, setApr] = useState(expense?.creditCard?.apr?.toString() ?? '0');
 
@@ -89,8 +91,10 @@ export default function ExpenseForm({ expense, onSave, onClose, defaultMonth }: 
     }
   }, [form.frequency, total]);
 
+  const isValid = form.name.trim() && form.startDate && Number(form.amount) > 0 && Number.isFinite(Number(form.amount)) && (!trackBalance || !!balanceAsOfDate);
+
   const handleSave = () => {
-    if (!form.name || !form.amount) return;
+    if (!isValid) return;
     
     const expenseData: Omit<Expense, 'id'> = {
       name: form.name,
@@ -263,7 +267,7 @@ export default function ExpenseForm({ expense, onSave, onClose, defaultMonth }: 
         {form.frequency === 'split' && (
           <div>
             <label className="text-xs text-gray-500 uppercase block mb-1">Start Month</label>
-            <input type="month" value={form.startDate.substring(0, 7)} onChange={e => setForm({ ...form, startDate: e.target.value + '-01' })} className="w-full p-3 bg-gray-800 border border-gray-700 rounded-lg text-white" />
+            <input type="month" value={form.startDate.substring(0, 7)} onChange={e => setForm({ ...form, startDate: e.target.value ? e.target.value + '-01' : '' })} className="w-full p-3 bg-gray-800 border border-gray-700 rounded-lg text-white" />
             <p className="text-xs text-gray-500 mt-1">Payments will begin in this month</p>
           </div>
         )}
@@ -397,10 +401,10 @@ export default function ExpenseForm({ expense, onSave, onClose, defaultMonth }: 
         <button 
           type="button" 
           onClick={handleSave} 
-          disabled={!form.name || !form.amount || endBeforeStart || (form.frequency === 'split' && second < 0) || (trackBalance && !(parseFloat(currentBalance) > 0))}
+          disabled={!isValid || endBeforeStart || (form.frequency === 'split' && second < 0) || (trackBalance && !(parseFloat(currentBalance) > 0))}
           className="px-4 py-2 bg-blue-600 text-white rounded-lg font-medium disabled:opacity-50"
         >
-          Save
+          {review ? 'Review impact' : 'Save'}
         </button>
       </div>
     </div>

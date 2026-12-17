@@ -3,7 +3,7 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: 'CashFlow',
-  description: 'Track your daily cash flow and never overdraft',
+  description: 'Plan payments and check your projected daily balance',
   manifest: '/manifest.json',
   appleWebApp: { capable: true, statusBarStyle: 'black-translucent', title: 'CashFlow' },
 };
@@ -11,9 +11,8 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
-  themeColor: '#030712',
+  viewportFit: 'cover',
+  themeColor: '#070d19',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

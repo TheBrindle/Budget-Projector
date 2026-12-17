@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { createClient } from '@/lib/supabase';
+import { configured, createClient } from '@/lib/supabase';
 import { User } from '@supabase/supabase-js';
 import AuthForm from '@/components/AuthForm';
 import CashFlowApp from '@/components/CashFlowApp';
@@ -10,16 +10,17 @@ export default function Home() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [previewMode, setPreviewMode] = useState(false);
-  const supabase = createClient();
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setUser(session?.user ?? null);
+    if (!configured) {
+      setPreviewMode(new URLSearchParams(window.location.search).has('demo'));
       setLoading(false);
-    });
-
+      return;
+    }
+    const supabase = createClient();
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       setUser(session?.user ?? null);
+      setLoading(false);
       // Exit preview mode if user logs in
       if (session?.user) setPreviewMode(false);
     });
@@ -37,9 +38,9 @@ export default function Home() {
 
   // Preview mode - sandboxed, no database saves
   if (previewMode) {
-    return <CashFlowApp user={null} onExitPreview={() => setPreviewMode(false)} />;
+    return <CashFlowApp key="preview" user={null} onExitPreview={() => setPreviewMode(false)} />;
   }
 
   if (!user) return <AuthForm onPreview={() => setPreviewMode(true)} />;
-  return <CashFlowApp user={user} />;
+  return <CashFlowApp key={user.id} user={user} />;
 }

@@ -1,7 +1,8 @@
 'use client';
 
+import { Brand } from './Planner';
 import { useState } from 'react';
-import { createClient } from '@/lib/supabase';
+import { configured, createClient } from '@/lib/supabase';
 
 interface AuthFormProps {
   onPreview: () => void;
@@ -14,9 +15,11 @@ export default function AuthForm({ onPreview }: AuthFormProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const supabase = createClient();
+
 
   const handleSubmit = async () => {
+    if (loading || !configured) return;
+    const supabase = createClient();
     setLoading(true);
     setError(null);
     setMessage(null);
@@ -48,25 +51,12 @@ export default function AuthForm({ onPreview }: AuthFormProps) {
   return (
     <div className="min-h-screen bg-gray-950 flex items-center justify-center p-4">
       <div className="w-full max-w-sm">
-        <div className="text-center mb-8">
-          <div className="w-16 h-16 bg-gradient-to-br from-blue-500 to-purple-600 rounded-2xl flex items-center justify-center text-3xl mx-auto mb-4">💰</div>
-          <h1 className="text-2xl font-bold text-white">CashFlow</h1>
-          <p className="text-gray-500 mt-1">Track your daily cash flow</p>
-        </div>
+        <h1 className="flex justify-center mb-3"><Brand/></h1>
+        <p className="text-center text-slate-300 mb-6">Plan payments and see your balance three months ahead.</p>
+        <button onClick={onPreview} className="cf-primary w-full py-3">Try Preview Mode</button>
+        <p className="text-center text-sm text-slate-400 my-3">Explore a sample budget. Changes clear when you leave the demo.</p>
 
-        {/* Preview Mode Button */}
-        <button 
-          onClick={onPreview}
-          className="w-full mb-4 py-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-medium rounded-xl flex items-center justify-center gap-2 transition-all"
-        >
-          <span className="text-lg">🎮</span>
-          <span>Try Preview Mode</span>
-        </button>
-        
-        <div className="text-center text-xs text-gray-500 mb-4 px-4">
-          <p>Preview mode is a fully functional sandbox. Your data stays in your browser and is cleared when you leave.</p>
-        </div>
-
+        {configured ? <>
         <div className="relative my-6">
           <div className="absolute inset-0 flex items-center">
             <div className="w-full border-t border-gray-800"></div>
@@ -81,11 +71,11 @@ export default function AuthForm({ onPreview }: AuthFormProps) {
           <div className="space-y-4">
             <div>
               <label className="text-xs text-gray-500 uppercase block mb-1">Email</label>
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full p-3 bg-gray-800 border border-gray-700 rounded-lg text-white" placeholder="you@example.com" />
+              <input type="email" aria-label="Email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full p-3 bg-gray-800 border border-gray-700 rounded-lg text-white" placeholder="you@example.com" />
             </div>
             <div>
               <label className="text-xs text-gray-500 uppercase block mb-1">Password</label>
-              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full p-3 bg-gray-800 border border-gray-700 rounded-lg text-white" placeholder="••••••••" onKeyDown={(e) => e.key === 'Enter' && handleSubmit()} />
+              <input type="password" aria-label="Password" autoComplete={isLogin ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} className="w-full p-3 bg-gray-800 border border-gray-700 rounded-lg text-white" placeholder="••••••••" onKeyDown={(e) => e.key === 'Enter' && handleSubmit()} />
             </div>
             {error && <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-red-400 text-sm">{error}</div>}
             {message && <div className="p-3 bg-green-500/10 border border-green-500/30 rounded-lg text-green-400 text-sm">{message}</div>}
@@ -95,6 +85,7 @@ export default function AuthForm({ onPreview }: AuthFormProps) {
             <button onClick={() => { setIsLogin(!isLogin); setError(null); setMessage(null); }} className="text-sm text-gray-400 hover:text-white">{isLogin ? "Don't have an account? Sign up" : 'Already have an account? Sign in'}</button>
           </div>
         </div>
+        </> : <p className="text-gray-400 text-center text-sm">Local demo only. Account access needs the Supabase configuration.</p>}
         <div className="mt-6 text-center text-xs text-gray-600"><p>Tip: Add to Home Screen for the best experience</p></div>
       </div>
     </div>

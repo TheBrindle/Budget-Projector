@@ -1,5 +1,6 @@
 'use client';
 
+import { formatDateStr } from '@/lib/schedule';
 import { useState, useMemo } from 'react';
 import { Expense } from '@/lib/types';
 import { projectPayoff, resolveInterestMethod } from '@/lib/payoff';
@@ -7,20 +8,21 @@ import { projectPayoff, resolveInterestMethod } from '@/lib/payoff';
 const formatCurrency = (amount: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount);
 
 interface CreditCardFormProps {
+  review?: boolean;
   expense: Expense | null;
   onSave: (data: Omit<Expense, 'id'>) => void;
   onClose: () => void;
   defaultMonth?: string; // YYYY-MM format
 }
 
-export default function CreditCardForm({ expense, onSave, onClose, defaultMonth }: CreditCardFormProps) {
+export default function CreditCardForm({ review, expense, onSave, onClose, defaultMonth }: CreditCardFormProps) {
   const [form, setForm] = useState({
     name: expense?.name || '',
     amount: expense?.amount?.toString() || '',
     dayOfMonth: expense?.startDate ? parseInt(expense.startDate.split('-')[2], 10) : 1,
-    startMonth: expense?.startDate?.substring(0, 7) || defaultMonth || new Date().toISOString().substring(0, 7),
+    startMonth: expense?.startDate?.substring(0, 7) || defaultMonth || formatDateStr(new Date()).substring(0, 7),
     currentBalance: expense?.creditCard?.currentBalance?.toString() || expense?.creditCard?.totalDebt?.toString() || '',
-    balanceAsOfDate: expense?.creditCard?.balanceAsOfDate || new Date().toISOString().split('T')[0],
+    balanceAsOfDate: expense?.creditCard?.balanceAsOfDate || formatDateStr(new Date()),
     originalDebt: expense?.creditCard?.totalDebt?.toString() || '',
     apr: expense?.creditCard?.apr?.toString() || '0',
     minimumPayment: expense?.creditCard?.minimumPayment?.toString() || ''
@@ -45,7 +47,7 @@ export default function CreditCardForm({ expense, onSave, onClose, defaultMonth 
   }, [form.amount, form.currentBalance, form.apr, expense]);
 
   const handleSave = () => {
-    if (!form.name || !form.amount || !form.currentBalance) return;
+    if (!isValid) return;
 
     const currentBalance = parseFloat(form.currentBalance);
 
@@ -72,7 +74,7 @@ export default function CreditCardForm({ expense, onSave, onClose, defaultMonth 
 
   // A card whose payment barely covers the interest still needs to be tracked —
   // that's exactly the situation worth seeing in a projection. Warn, don't block.
-  const isValid = form.name && form.amount && parseFloat(form.currentBalance) > 0 && !endBeforeStart;
+  const isValid = form.name.trim() && form.startMonth && form.balanceAsOfDate && Number(form.amount) > 0 && Number.isFinite(Number(form.amount)) && parseFloat(form.currentBalance) > 0 && !endBeforeStart;
 
   const dayOptions = Array.from({ length: 31 }, (_, i) => i + 1);
   
@@ -275,7 +277,7 @@ export default function CreditCardForm({ expense, onSave, onClose, defaultMonth 
       
       <div className="flex justify-end gap-3 p-4 border-t border-gray-800">
         <button type="button" onClick={onClose} className="px-4 py-2 bg-gray-800 text-white rounded-lg">Cancel</button>
-        <button type="button" onClick={handleSave} disabled={!isValid} className="px-4 py-2 bg-purple-600 text-white rounded-lg font-medium disabled:opacity-50">Save</button>
+        <button type="button" onClick={handleSave} disabled={!isValid} className="px-4 py-2 bg-purple-600 text-white rounded-lg font-medium disabled:opacity-50">{review ? 'Review impact' : 'Save'}</button>
       </div>
     </div>
   );

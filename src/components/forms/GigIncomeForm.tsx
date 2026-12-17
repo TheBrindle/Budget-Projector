@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Income } from '@/lib/types';
 
 interface GigIncomeFormProps {
+  review?: boolean;
   income: Income | null;
   onSave: (data: Omit<Income, 'id'>) => void;
   onClose: () => void;
@@ -20,7 +21,7 @@ const payoutDayOptions = [
   { value: 'saturday', label: 'Saturday' },
 ];
 
-export default function GigIncomeForm({ income, onSave, onClose }: GigIncomeFormProps) {
+export default function GigIncomeForm({ review, income, onSave, onClose }: GigIncomeFormProps) {
   const [form, setForm] = useState({
     name: income?.name || '',
     payoutDay: income?.payoutDay || ''
@@ -74,7 +75,7 @@ export default function GigIncomeForm({ income, onSave, onClose }: GigIncomeForm
           disabled={!form.name}
           className="px-4 py-2 bg-amber-600 text-white rounded-lg font-medium disabled:opacity-50"
         >
-          Save
+          {review ? 'Review impact' : 'Save'}
         </button>
       </div>
     </div>

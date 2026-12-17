@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from 'react';
 import { DayEvent, Income, Expense, InstanceOverride } from '@/lib/types';
+import { shortDate } from '@/lib/projection';
 import { projectPayoff } from '@/lib/payoff';
 
 const formatCurrency = (amount: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount);
@@ -15,27 +16,27 @@ const calculatePayoff = (balance: number, payment: number, apr: number, frequenc
 };
 
 interface InstanceEditFormProps {
+  preview?:(override:InstanceOverride,from:string,to:string)=>React.ReactNode;
+  review?: boolean;
   event: DayEvent;
   item: Income | Expense;
   onSave: (override: InstanceOverride) => void;
   onRemoveOverride: () => void;
   onEditRecurring: () => void;
-  // Set the whole series' end date (generic optional "duration") — undefined clears it
-  onSetDuration: (endDate: string | undefined) => void;
   onClose: () => void;
   // Optional: balance remaining at this instance, for balance-tracked expenses
   trackedBalance?: number;
 }
 
-export default function InstanceEditForm({ event, item, onSave, onRemoveOverride, onEditRecurring, onSetDuration, onClose, trackedBalance }: InstanceEditFormProps) {
+export default function InstanceEditForm({ preview, review, event, item, onSave, onRemoveOverride, onEditRecurring, onClose, trackedBalance }: InstanceEditFormProps) {
   const existingOverride = item.overrides?.find(o => o.originalDate === (event.originalDate || event.instanceDate));
   
-  const [newDate, setNewDate] = useState(existingOverride?.split ? existingOverride.newDate || event.instanceDate : event.instanceDate);
-  const [newAmount, setNewAmount] = useState(
-    existingOverride?.split 
-      ? (existingOverride.split.firstAmount + existingOverride.split.secondAmount).toString()
-      : event.isSkipped ? item.amount.toString() : event.amount.toString()
-  );
+  const initialDate=existingOverride?.split ? existingOverride.newDate || event.instanceDate : event.instanceDate;
+  const initialAmount=existingOverride?.split
+    ? existingOverride.split.firstAmount + existingOverride.split.secondAmount
+    : event.isSkipped ? item.amount : event.amount;
+  const [newDate, setNewDate] = useState(initialDate);
+  const [newAmount, setNewAmount] = useState(initialAmount.toString());
   const [note, setNote] = useState(existingOverride?.note || '');
   
   // Split state
@@ -44,9 +45,6 @@ export default function InstanceEditForm({ event, item, onSave, onRemoveOverride
     existingOverride?.split?.firstAmount?.toString() || Math.floor(event.amount / 2).toString()
   );
   const [splitSecondDate, setSplitSecondDate] = useState(existingOverride?.split?.secondDate || '');
-
-  // Generic optional end date for the WHOLE series (e.g., a utility bill that ends when you move)
-  const [endDate, setEndDate] = useState(item.endDate || '');
 
   const isRecurring = item.frequency !== 'once';
   const originalDate = event.originalDate || event.instanceDate;
@@ -57,6 +55,7 @@ export default function InstanceEditForm({ event, item, onSave, onRemoveOverride
   const expense = item as Expense;
   const cc = expense.creditCard;
   const isCreditCard = !!cc;
+  const goalTransfer = !!expense.goalId && (expense.goalRole??'contribution')==='contribution';
 
   // Check if this is an expense that can be split (food, entertainment, other categories)
   const canSplit = event.type === 'expense' && isRecurring && !isSkipped && !isSplitExpense && !isCreditCard &&
@@ -66,10 +65,7 @@ export default function InstanceEditForm({ event, item, onSave, onRemoveOverride
   const firstAmount = parseFloat(splitFirstAmount) || 0;
   const secondAmount = totalAmount - firstAmount;
 
-  // Duration (whole-series end date) guards
-  const endBeforeStart = endDate !== '' && !!item.startDate && endDate < item.startDate;
-  const durationChanged = (endDate || undefined) !== (item.endDate || undefined);
-  const durationLabel = !endDate && item.endDate ? 'Remove end date' : 'Save end date';
+
 
   // Payoff impact of changing this single payment
   const ccProjection = useMemo(() => {
@@ -105,11 +101,11 @@ export default function InstanceEditForm({ event, item, onSave, onRemoveOverride
     };
   }, [isCreditCard, cc, expense.frequency, trackedBalance, item.amount, newAmount]);
 
-  const handleSave = () => {
+  const draftOverride = () => {
     const override: InstanceOverride = {
       originalDate,
       newDate: newDate !== originalDate ? newDate : originalDate,
-      newAmount: parseFloat(newAmount) !== event.amount ? parseFloat(newAmount) : undefined,
+      newAmount: Number(newAmount) === event.amount ? existingOverride?.newAmount : Number(newAmount),
       note: note || undefined
     };
     
@@ -122,18 +118,18 @@ export default function InstanceEditForm({ event, item, onSave, onRemoveOverride
       };
     }
     
-    // If restoring from skip, we need newDate to be set
-    if (isSkipped) {
-      override.newDate = newDate;
-    }
-    
-    // Only save if something changed or we're restoring
-    if (override.newDate || override.newAmount !== undefined || override.note || override.split || isSkipped) {
-      onSave(override);
-    } else {
-      onClose();
-    }
+    return override;
   };
+
+  const handleSave = () => onSave(draftOverride());
+  const editSeries = () => {
+    const changed=newDate!==initialDate || Number(newAmount)!==initialAmount
+      || note!==(existingOverride?.note??'') || enableSplit!==!!existingOverride?.split
+      || (enableSplit && (firstAmount!==existingOverride?.split?.firstAmount || splitSecondDate!==existingOverride?.split?.secondDate));
+    if (!changed || window.confirm('Discard the unsaved changes to this entry and open the full schedule?')) onEditRecurring();
+  };
+  const from = event.splitPart===2 && existingOverride?.split ? existingOverride.split.secondDate : event.instanceDate;
+  const to = event.splitPart===2 && existingOverride?.split && enableSplit ? splitSecondDate : newDate;
 
   const handleSkip = () => {
     onSave({
@@ -143,19 +139,14 @@ export default function InstanceEditForm({ event, item, onSave, onRemoveOverride
     });
   };
 
-  const handleRestore = () => {
-    onSave({
-      originalDate,
-      newDate: originalDate,
-      newAmount: event.amount,
-      note: 'Restored'
-    });
-  };
 
   return (
     <div>
-      <div className="p-4 space-y-4">
-        {/* Header info */}
+      <div className="px-4 pb-4 space-y-3">
+        <div className="between cf-instance-scope">
+          <strong>Only this {event.type==='income'?'deposit':'payment'}</strong>
+          <button type="button" className="link" onClick={editSeries}>{goalTransfer?'Edit savings plan':'Edit schedule'}</button>
+        </div>
         <div className={`p-3 rounded-lg ${isSkipped ? 'bg-gray-600/50 border border-gray-500' : isCreditCard ? 'bg-purple-500/10 border border-purple-500/30' : 'bg-gray-800'}`}>
           <div className="font-medium text-lg">
             {isSkipped && <span className="mr-2">⊘</span>}
@@ -170,7 +161,7 @@ export default function InstanceEditForm({ event, item, onSave, onRemoveOverride
             {event.isOverride && !isSkipped && <span className="ml-2 text-yellow-400">(Modified)</span>}
           </div>
           <div className="text-sm text-gray-500 mt-1">
-            Default amount: {formatCurrency(event.amount)}
+            Scheduled amount {formatCurrency(event.amount)}
           </div>
         </div>
 
@@ -222,6 +213,8 @@ export default function InstanceEditForm({ event, item, onSave, onRemoveOverride
                 </div>
               )}
             </div>
+
+            {from!==to && to && newAmount && preview?.(draftOverride(),from,to)}
 
             {/* Amount override */}
             <div>
@@ -377,42 +370,6 @@ export default function InstanceEditForm({ event, item, onSave, onRemoveOverride
               />
             </div>
 
-            {/* Duration — generic optional end date for the WHOLE series, not just this date */}
-            <div className="border border-gray-700 rounded-lg p-3 space-y-2">
-              <label className="text-xs text-gray-500 uppercase block">Ends On (optional)</label>
-              <div className="flex gap-2">
-                <input
-                  type="date"
-                  value={endDate}
-                  min={item.startDate}
-                  onChange={e => setEndDate(e.target.value)}
-                  className="w-full p-3 bg-gray-800 border border-gray-700 rounded-lg text-white"
-                />
-                {endDate && (
-                  <button
-                    type="button"
-                    onClick={() => setEndDate('')}
-                    className="px-3 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-700 rounded-lg text-sm whitespace-nowrap"
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-              <p className="text-xs text-gray-500">
-                Applies to the whole {event.type}, not just this date — e.g., a bill that ends when you move. Leave blank to continue indefinitely.
-              </p>
-              {endBeforeStart && (
-                <p className="text-xs text-red-400">End date can&apos;t be before the start date.</p>
-              )}
-              <button
-                type="button"
-                onClick={() => onSetDuration(endDate || undefined)}
-                disabled={endBeforeStart || !durationChanged}
-                className="w-full px-4 py-2 bg-blue-500/10 text-blue-400 rounded-lg text-sm hover:bg-blue-500/20 disabled:opacity-50"
-              >
-                {durationLabel}
-              </button>
-            </div>
           </>
         )}
 
@@ -431,7 +388,7 @@ export default function InstanceEditForm({ event, item, onSave, onRemoveOverride
           {isSkipped && (
             <button 
               type="button" 
-              onClick={handleRestore}
+              onClick={onRemoveOverride}
               className="w-full px-4 py-2 bg-green-500/10 text-green-400 rounded-lg text-sm hover:bg-green-500/20"
             >
               Quick restore (default date & amount)
@@ -448,17 +405,10 @@ export default function InstanceEditForm({ event, item, onSave, onRemoveOverride
             </button>
           )}
           
-          <button 
-            type="button" 
-            onClick={onEditRecurring}
-            className="w-full px-4 py-2 bg-blue-500/10 text-blue-400 rounded-lg text-sm hover:bg-blue-500/20"
-          >
-            Edit all future {event.type === 'income' ? 'income' : 'payments'}
-          </button>
         </div>
       </div>
 
-      <div className="flex justify-end gap-3 p-4 border-t border-gray-800">
+      <div className="cf-instance-actions">
         <button type="button" onClick={onClose} className="px-4 py-2 bg-gray-800 text-white rounded-lg">
           Cancel
         </button>
@@ -466,10 +416,10 @@ export default function InstanceEditForm({ event, item, onSave, onRemoveOverride
           <button 
             type="button" 
             onClick={handleSave} 
-            disabled={enableSplit && (secondAmount <= 0 || !splitSecondDate)}
+            disabled={!newDate || !newAmount || !Number.isFinite(Number(newAmount)) || Number(newAmount) < 0 || (enableSplit && (firstAmount <= 0 || secondAmount <= 0 || !splitSecondDate))}
             className={`px-4 py-2 rounded-lg font-medium disabled:opacity-50 ${isSkipped ? 'bg-green-600 text-white' : 'bg-blue-600 text-white'}`}
           >
-            {isSkipped ? 'Restore & Save' : 'Save Changes'}
+            {review ? 'Review impact' : isSkipped ? 'Restore & Save' : newDate?'Save '+shortDate(newDate)+' entry':'Save entry'}
           </button>
         )}
       </div>

@@ -7,6 +7,7 @@ import { projectPayoff, paymentCadenceLabel, getPeriodRate, getDailyRate, resolv
 const formatCurrency = (amount: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount);
 
 interface BalanceUpdateFormProps {
+  review?: boolean;
   expense: Expense;
   // What the projection currently expects the balance to be on the as-of date.
   // Shown for comparison — the gap is usually new charges.
@@ -22,7 +23,7 @@ interface BalanceUpdateFormProps {
 // Balances move for reasons the payment schedule can't see: new charges, interest,
 // an extra payment. So this is a measurement, not a change to the expense — it
 // applies in place and never forks a new version of the item.
-export default function BalanceUpdateForm({ expense, projectedBalance, onSave, onStopTracking, onClose }: BalanceUpdateFormProps) {
+export default function BalanceUpdateForm({ review, expense, projectedBalance, onSave, onStopTracking, onClose }: BalanceUpdateFormProps) {
   const cc = expense.creditCard;
   const isNew = !cc;
 
@@ -285,7 +286,7 @@ export default function BalanceUpdateForm({ expense, projectedBalance, onSave, o
           disabled={!isValid || escrowEatsPayment}
           className="px-4 py-2 bg-purple-600 text-white rounded-lg font-medium disabled:opacity-50"
         >
-          {isNew ? 'Track Balance' : 'Update Balance'}
+          {review ? 'Review impact' : isNew ? 'Track Balance' : 'Update Balance'}
         </button>
       </div>
     </div>

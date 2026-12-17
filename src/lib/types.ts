@@ -32,6 +32,7 @@ export interface ScheduledPayment {
 }
 
 export interface Income {
+  variable?: boolean; // Scheduled, but outside regular paycheck estimates.
   id: string;
   // Versions of the same real-world item share a seriesId. When something changes
   // for real (a raise, a restructure), the old version is capped with an endDate
@@ -92,8 +93,9 @@ export interface Expense {
   paymentPlan?: PaymentPlan;
   splitConfig?: SplitConfig; // Required when frequency is 'split'
   overrides?: InstanceOverride[];
+  contributionDay?: number; // Original monthly day if the first transfer falls in a shorter month
   goalId?: string; // Set when this expense belongs to a SavingsGoal
-  goalRole?: 'contribution' | 'payment'; // the monthly saving toward it (default) or the loan payment after buying it
+  goalRole?: 'contribution' | 'payment' | 'history'; // the monthly saving toward it (default) or the loan payment after buying it
 }
 
 // A big purchase you're saving toward — a car, a mower, a roof. The plan is
@@ -103,6 +105,7 @@ export interface Expense {
 // so the purchase itself comes out of what's been set aside, not the checking
 // projection.
 export interface SavingsGoal {
+  confirmedBalance?: {amount:number;date:string}; // Explicit savings before a projected rate change.
   id: string;
   name: string;
   targetAmount: number; // what the item costs
@@ -112,6 +115,7 @@ export interface SavingsGoal {
   startDate: string; // YYYY-MM-DD — first contribution; its day-of-month sets every later one
   targetDate?: string; // YYYY-MM-DD — the date you want to buy by, when planning by date
   planBy: 'amount' | 'date'; // which of the two the user chose; the other is derived
+  transferEdits?: InstanceOverride[]; // Individual savings dates or amounts set in Checkbook.
   skippedDates?: string[]; // Scheduled contribution dates (YYYY-MM-DD) you're sitting out — each one pushes the ready date back a month
   // Set when the goal is a down payment and the rest is financed — a car, say.
   // The monthly payment is worked out from these and becomes a linked loan
@@ -128,6 +132,8 @@ export interface SavingsGoal {
 // recent checkpoint, and comparing each one against what the projection predicted
 // is how the app measures whether the budget matches reality.
 export interface BalanceCheckpoint {
+  timing?: 'opening' | 'partial' | 'closing'; // Older records are opening balances.
+  includedEntries?: string[]; // Occurrences reflected in a partial bank balance, independent of clearing.
   id: string;
   date: string; // YYYY-MM-DD
   actualBalance: number;
@@ -135,10 +141,11 @@ export interface BalanceCheckpoint {
 }
 
 // A sandbox fork of Reality — always Reality, never another sandbox, so scenarios
-// stay independent alternatives rather than a chain. Only incomes and expenses are
+// stay independent alternatives rather than a chain. Incomes, expenses and goal plans are
 // copied: the starting balance and recorded checkpoints are facts, so every
 // scenario branches from the same factual starting point.
 export interface Scenario {
+  goals?: SavingsGoal[]; // Older forks inherit goals until loaded.
   id: string;
   name: string;
   createdAt: string; // YYYY-MM-DD
@@ -147,6 +154,7 @@ export interface Scenario {
 }
 
 export interface CashFlowData {
+  clearances?: Record<string,string[]>;
   id?: string;
   user_id?: string;
   startingBalance: number;
@@ -158,7 +166,7 @@ export interface CashFlowData {
   categoryColors?: Record<string, string>; // category value -> color key
   checkpoints?: BalanceCheckpoint[];
   scenarios?: Scenario[];
-  goals?: SavingsGoal[]; // Purchases being saved for — Reality-level facts, like checkpoints
+  goals?: SavingsGoal[]; // Savings plans in Reality. Scenarios can change their own copies.
 }
 
 // Available colors for categories
@@ -187,6 +195,7 @@ export const defaultCategoryColors: Record<string, CategoryColorKey> = {
 };
 
 export interface DayEvent {
+  paymentId?: string;
   type: 'income' | 'expense';
   name: string;
   amount: number;

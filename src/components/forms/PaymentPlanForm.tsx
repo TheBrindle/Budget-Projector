@@ -1,5 +1,6 @@
 'use client';
 
+import { formatDateStr } from '@/lib/schedule';
 import { useState, useMemo } from 'react';
 import { Expense } from '@/lib/types';
 
@@ -19,13 +20,14 @@ const dayOptions = Array.from({ length: 31 }, (_, i) => i + 1);
 type FrequencyType = 'weekly' | 'biweekly' | 'semimonthly' | 'monthly' | 'bimonthly';
 
 interface PaymentPlanFormProps {
+  review?: boolean;
   expense: Expense | null;
   onSave: (data: Omit<Expense, 'id'>) => void;
   onClose: () => void;
   defaultMonth?: string; // YYYY-MM format
 }
 
-export default function PaymentPlanForm({ expense, onSave, onClose, defaultMonth }: PaymentPlanFormProps) {
+export default function PaymentPlanForm({ review, expense, onSave, onClose, defaultMonth }: PaymentPlanFormProps) {
   const getFirstDayFromDate = () => {
     if (expense?.startDate) {
       const parts = expense.startDate.split('-');
@@ -38,7 +40,7 @@ export default function PaymentPlanForm({ expense, onSave, onClose, defaultMonth
   const getInitialStartDate = () => {
     if (expense?.startDate) return expense.startDate;
     if (defaultMonth) return `${defaultMonth}-01`;
-    return new Date().toISOString().split('T')[0];
+    return formatDateStr(new Date());
   };
 
   const [form, setForm] = useState({
@@ -99,7 +101,7 @@ export default function PaymentPlanForm({ expense, onSave, onClose, defaultMonth
   const endBeforeStart = stopDate !== '' && stopDate < seriesStartStr;
 
   const handleSave = () => {
-    if (!form.name || !form.amount || !form.totalDebt || !form.paymentCount) return;
+    if (!isValid) return;
 
     const parts = form.startDate.split('-');
     const year = parts[0];
@@ -122,7 +124,7 @@ export default function PaymentPlanForm({ expense, onSave, onClose, defaultMonth
     });
   };
 
-  const isValid = form.name && form.amount && form.totalDebt && form.paymentCount && !endBeforeStart;
+  const isValid = form.name.trim() && form.startDate && Number(form.amount) > 0 && Number.isFinite(Number(form.amount)) && Number(form.totalDebt) > 0 && Number.isInteger(Number(form.paymentCount)) && Number(form.paymentCount) > 0 && !endBeforeStart;
 
   const totalPayments = useMemo(() => {
     if (!form.paymentCount) return 0;
@@ -246,7 +248,7 @@ export default function PaymentPlanForm({ expense, onSave, onClose, defaultMonth
             <input 
               type="month" 
               value={form.startDate.substring(0, 7)} 
-              onChange={e => setForm({ ...form, startDate: e.target.value + '-01' })} 
+              onChange={e => setForm({ ...form, startDate: e.target.value ? e.target.value + '-01' : '' })}
               className="w-full p-3 bg-gray-800 border border-gray-700 rounded-lg text-white" 
             />
           </div>
@@ -338,7 +340,7 @@ export default function PaymentPlanForm({ expense, onSave, onClose, defaultMonth
       </div>
       <div className="flex justify-end gap-3 p-4 border-t border-gray-800">
         <button type="button" onClick={onClose} className="px-4 py-2 bg-gray-800 text-white rounded-lg">Cancel</button>
-        <button type="button" onClick={handleSave} disabled={!isValid} className="px-4 py-2 bg-teal-600 text-white rounded-lg font-medium disabled:opacity-50">Save</button>
+        <button type="button" onClick={handleSave} disabled={!isValid} className="px-4 py-2 bg-teal-600 text-white rounded-lg font-medium disabled:opacity-50">{review ? 'Review impact' : 'Save'}</button>
       </div>
     </div>
   );
