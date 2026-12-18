@@ -8,7 +8,7 @@ import { getBalanceSchedule, getRemainingBalanceAtMonth, getOccurrencesInMonth, 
 import { useBudget } from '@/lib/useBudget';
 import { cents, checkpointHistory, formatCurrency, monthEnd, projectDays, ranges, shortDate, summarizeMonths, forecast } from '@/lib/projection';
 import { Trial, buildTrial, goalChanges, promoteGoal } from '@/lib/trials';
-import { Checkbook, MoveImpact } from './Checkbook';
+import { Checkbook, MoveEntry, MoveImpact } from './Checkbook';
 import { toggleClearance } from '@/lib/checkbook';
 import { monthOf } from '@/lib/entries';
 import { Forecast, AppNav, type AppTab, SettingsButton, Brand, BudgetSettings } from './Planner';
@@ -149,6 +149,7 @@ export default function CashFlowApp({ user, onExitPreview }: CashFlowAppProps) {
     };
   }, []);
   const [bookDate,setBookDate] = useState<string>();
+  const [moving,setMoving] = useState<{event:DayEvent;focus?:(date:string)=>void}|null>(null);
   const [selectedMonth, setSelectedMonth] = useState(() => { const now = new Date(); return { year: now.getFullYear(), month: now.getMonth() }; });
   const entryKind:EntryKind|null = activeTab==='income'?'income':activeTab==='expenses'?'expense':null;
   const [selection,setSelection] = useState<Selection|null>(null);
@@ -1192,6 +1193,7 @@ export default function CashFlowApp({ user, onExitPreview }: CashFlowAppProps) {
   };
   useEffect(() => {
     if (status === 'conflict') {
+      setMoving(null);
       setModal(null);
       setConfirmPromote(null);
       setReview(null);
@@ -1283,6 +1285,7 @@ export default function CashFlowApp({ user, onExitPreview }: CashFlowAppProps) {
           valid={plan!==budget} scenario={!!activeScenario} record={()=>setModal('record')} go={navigate} edit={editEntry}
           showMonth={({year,month})=>{setSelectedMonth({year,month});navigate('ledger')}}/>}
         {activeTab==='ledger' && <Checkbook {...{data,plan,today,timeRange}} selected={selectedMonth} choose={setSelectedMonth}
+          move={(event,focus)=>setMoving({event,focus})}
           edit={editEntry} setRange={setTimeRange} canClear={!activeScenario && !trial} trial={!!trial}
           mark={e=>{if (!activeScenario && !trial) updateData({clearances:toggleClearance(data.clearances,e)})}}
           add={(date,action)=>{
@@ -1295,7 +1298,8 @@ export default function CashFlowApp({ user, onExitPreview }: CashFlowAppProps) {
         {entryKind && <Entries key={entryKind} kind={entryKind} data={data} plan={budget} today={today}
           month={selectedMonth} choose={setSelectedMonth} labels={frequencyLabels}
           categories={expenseCategories.map(c=>({...c,color:getCategoryColor(c.value,data.categoryColors).text}))}
-          add={()=>{setEditingItem(null);setModal('entry-add')}}
+          move={event=>setMoving({event})}
+          add={()=>{setEditingItem(null);setEditingGigPayment(null);setModal('entry-add')}}
           open={s=>{setSelection(s);setEditingItem(s.row.current);setModal('entry-actions')}}/>}
 
         {activeTab==='goals' && <Goals key={activeScenarioId??'reality'} data={data} plan={plan} today={today} trial={trial}
@@ -1443,12 +1447,20 @@ export default function CashFlowApp({ user, onExitPreview }: CashFlowAppProps) {
         )}
       </main>
       {status!=='conflict' && <AppNav active={activeTab} go={navigate}/>}
-      {modal==='entry-add' && entryKind && <AddEntry kind={entryKind} close={finishEntry} choose={setModal}/>}
+      {moving && !trial && status!=='conflict' && <MoveEntry event={moving.event} data={data} plan={budget} today={today} scope={scope}
+        close={()=>setMoving(null)} save={(patch,date)=>{
+          updateBudget(patch);
+          setMoving(null);
+          setSelectedMonth(monthOf(date));
+          moving.focus?.(date);
+        }}/>}
+      {modal==='entry-add' && entryKind && <AddEntry kind={entryKind} hasGigs={gigIncomes.length>0} close={finishEntry} choose={setModal}/>}
       {modal==='entry-actions' && selection && entryKind && editingItem && <EntryActions
         selection={selection} kind={entryKind} month={selectedMonth} today={today} labels={frequencyLabels}
         close={finishEntry} history={renderItemHistory(entryKind,selection.row)}
         debt={'category' in editingItem && editingItem.creditCard ? getTrackedBalance(editingItem) : undefined}
         occurrence={handleEditEvent} balance={()=>setModal('update-balance')}
+        move={event=>{finishEntry();setMoving({event})}}
         goal={()=>{finishEntry();navigate('goals')}}
         edit={()=>{
           const goal=goalForTransfer(editingItem);

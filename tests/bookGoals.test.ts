@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CashFlowData, Expense, SavingsGoal } from '../src/lib/types';
-import { cleared, checkbookTotals, outstandingForDay, packClearances, paymentImpact, toggleClearance, unpackClearances } from '../src/lib/checkbook';
+import { cleared, checkbookTotals, movePosting, outstandingForDay, packClearances, paymentImpact, toggleClearance, unpackClearances } from '../src/lib/checkbook';
 import { checkpointHistory, forecast, postingId, projectDays } from '../src/lib/projection';
-import { anchorGoal, availableTransfer, changeTransfer, compareTransfer, confirmed, goalStage, planTransfers, plannedThisMonth } from '../src/lib/goalPlanning';
+import { anchorGoal, availableTransfer, changeTransfer, compareTransfer, confirmed, goalStatus, planTransfers, plannedThisMonth } from '../src/lib/goalPlanning';
 import { projectGoal, requiredMonthlyFor, syncGoalExpense } from '../src/lib/goals';
 import { buildTrial } from '../src/lib/trials';
 import { paycheckOutlook } from '../src/lib/entries';
@@ -154,28 +154,81 @@ test('an old wish accrues nothing before activation and a trial leaves Reality u
   const wish={...goal,startDate:'2026-01-05',savedAsOfDate:'2026-01-01'};
   const d={...data,goals:[wish]};
   const trial=buildTrial(d,{kind:'goal',goalId:goal.id,amount:'100'},today,'trial');
-  assert.equal(goalStage(wish,d.expenses),'Wish list');
-  assert.equal(goalStage(trial.goals![0],trial.expenses),'Actively saving');
+  assert.equal(goalStatus(wish,d.expenses,today).stage,'Wish list');
+  assert.equal(goalStatus(trial.goals![0],trial.expenses,today).stage,'Actively saving');
   assert.equal(trial.goals![0].savedSoFar,0);
   assert.equal(forecast(data,trial,today).end,700);
   assert.equal(forecast(data,d,today).end,1000);
 });
 
-test('estimated funding needs confirmation and a new rate or confirmation keeps earlier transfers intact',()=>{
+test('keeping a transfer funds the goal on its date without a manual update or a second withdrawal',()=>{
   const saving={...goal,startDate:'2026-12-05',savedAsOfDate:data.startingDate,targetAmount:100};
   const expenses=syncGoalExpense(saving,[],data.startingDate);
   const anchored=anchorGoal(saving,expenses,today);
   assert.equal(projectGoal(anchored,today).isFunded,true);
   assert.equal(confirmed(anchored).amount,0);
-  assert.equal(goalStage(anchored,expenses),'Actively saving');
+  assert.equal(goalStatus(saving,expenses,'2026-12-04').stage,'Actively saving');
+  assert.equal(goalStatus(saving,expenses,'2026-12-05').stage,'Funded');
+  assert.equal(goalStatus(anchored,expenses,today).stage,'Funded');
   const actual={...saving,savedSoFar:100,savedAsOfDate:today};
   const done=planTransfers(actual,expenses,today,true);
-  assert.equal(goalStage(actual,done),'Funded');
+  assert.equal(goalStatus(actual,done,today).stage,'Funded');
   assert.equal(plannedThisMonth(actual,done,today),100);
   assert.equal(forecast(data,{...data,expenses:done},today).end,900);
   const paused=planTransfers(saving,expenses,today,false);
-  assert.equal(goalStage(saving,paused),'Wish list');
+  assert.equal(goalStatus(saving,paused,today).stage,'Funded');
   assert.equal(forecast(data,{...data,expenses:paused},today).end,900);
+});
+
+test('moving a kept transfer into the future backs it out until the new date and skips stay excluded',()=>{
+  const saving={...goal,startDate:'2026-12-05',savedAsOfDate:data.startingDate,skippedDates:['2027-01-05']};
+  const expenses=syncGoalExpense(saving,[],data.startingDate);
+  const plan={...data,goals:[saving],expenses};
+  const [event]=projectDays(data,plan,saving.startDate,saving.startDate)[0].events;
+  const moved=movePosting(plan,event,'2027-01-06',today)!;
+  const balance=(date:string)=>anchorGoal(moved.goals![0],moved.expenses!,date).savedSoFar;
+  assert.equal(balance(today),0);
+  assert.equal(balance('2027-01-05'),0);
+  assert.equal(balance('2027-01-06'),100);
+  const revised={...anchorGoal(moved.goals![0],moved.expenses!,'2027-01-06'),monthlyAmount:150};
+  const updated=planTransfers(revised,moved.expenses!,'2027-01-06',true,'new');
+  assert.equal(anchorGoal(revised,updated,'2027-02-05').savedSoFar,250);
+  const corrected={...revised,savedAsOfDate:'2027-02-05',savedSoFar:210,confirmedBalance:undefined};
+  assert.equal(anchorGoal(corrected,updated,'2027-03-05').savedSoFar,360);
+});
+
+test('quick moves preserve a split, other dates, notes and the original plan',()=>{
+  const originalDate='2026-12-05';
+  const edit={originalDate,newDate:'2026-12-07',note:'Part paid',split:{firstAmount:120,secondAmount:330,secondDate:'2026-12-11'}};
+  const plan:CashFlowData={...data,expenses:[{...bill,frequency:'monthly',startDate:originalDate,overrides:[edit]}]};
+  const [second]=projectDays(data,plan,'2026-12-11','2026-12-11')[0].events;
+  const patch=movePosting(plan,second,'2027-01-05',today)!;
+  assert.equal(edit.split.secondDate,'2026-12-11');
+  assert.deepEqual(patch.expenses![0].overrides,[{...edit,split:{...edit.split,secondDate:'2027-01-05'}}]);
+  const days=projectDays(data,{...plan,...patch},originalDate,'2027-01-05');
+  assert.deepEqual(days.flatMap(d=>d.events).map(e=>e.amount),[120,330,450]);
+  const ended={...plan,expenses:[{...plan.expenses[0],endDate:today}]};
+  assert.equal(movePosting(ended,second,'2027-01-05',today),undefined);
+});
+
+test('quick moves relocate only the selected gig payment or one-time bill',()=>{
+  const payments=['a','b'].map(id=>({id,date:today,amount:45}));
+  const plan:CashFlowData={...data,incomes:[{id:'gig',name:'Side job',frequency:'gig',scheduledPayments:payments,amount:0}],expenses:[bill]};
+  const [,second,once]=projectDays(data,plan,today,today)[0].events;
+  const to='2026-12-16';
+  assert.deepEqual(movePosting(plan,second,to,today)?.incomes?.[0].scheduledPayments?.map(p=>p.date),[today,to]);
+  assert.deepEqual(movePosting(plan,once,to,today)?.expenses,[{...bill,date:to}]);
+});
+
+test('putting a payment back on its original day drops only its date change',()=>{
+  const originalDate='2026-12-05';
+  for (const detail of [{},{newAmount:290,note:'Actual bill'}]) {
+    const edit={originalDate,newDate:today,...detail};
+    const plan:CashFlowData={...data,expenses:[{...bill,frequency:'monthly',startDate:originalDate,overrides:[edit]}]};
+    const [event]=projectDays(data,plan,today,today)[0].events;
+    const moved=movePosting(plan,event,originalDate,today)!;
+    assert.deepEqual(moved.expenses![0].overrides,detail.note?[{...edit,newDate:originalDate}]:undefined);
+  }
 });
 
 test('a moved transfer survives a rate change and an unrelated skip, including when two land together',()=>{

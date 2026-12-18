@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { entryImpact, entryRows, nextDue, monthActivity, paycheckOutlook, replaceSchedule, revisedSchedules, moveMonth } from '../src/lib/entries';
+import { entryImpact, entryRows, incomeRate, nextDue, monthActivity, paycheckOutlook, replaceSchedule, revisedSchedules, moveMonth } from '../src/lib/entries';
 import type { CashFlowData, Expense, Income } from '../src/lib/types';
 
 const today = '2026-12-15';
@@ -32,7 +32,10 @@ test('next paycheck omits variable deposits, one-offs and closed days',()=>{
   const incomes:Income[]=[{...pay,id:'a',variable:true,startDate:today},{...pay,id:'b',frequency:'once',date:today},pay];
   const result=paycheckOutlook(incomes,today,data.startingDate);
   assert.deepEqual(result.next,{date:'2026-12-18',name:'Paycheck',amount:2000.25});
-  assert.deepEqual(result.extras.map(e=>e.month),[jan,moveMonth(jan,6)]);
+  assert.deepEqual(result.months.map(e=>e.month),[jan,moveMonth(jan,1)]);
+  assert.deepEqual(result.months.map(e=>e.sources[0].dates),[
+    ['2027-01-01','2027-01-15','2027-01-29'],['2027-02-12','2027-02-26']
+  ]);
   assert.equal(paycheckOutlook(incomes,'2026-12-18',data.startingDate,true).next?.date,'2027-01-01');
 });
 
@@ -43,10 +46,22 @@ test('biweekly paydays count per source through raises and exclude skips',()=>{
     {...pay,id:'p3',name:'Second job',overrides:[{originalDate:'2027-01-01',newDate:'SKIPPED'}]}
   ];
   const result=paycheckOutlook(source,today,data.startingDate);
-  assert.deepEqual(result.extras.filter(e=>e.month.month===0).map(e=>e.key),['a']);
+  assert.deepEqual(result.months[0].sources.map(s=>[s.key,s.dates.length,s.extra]),[['a',3,true],['p3',2,false]]);
+  assert.deepEqual(result.months[1].sources.map(s=>s.dates.length),[2,2]);
   const rows=entryRows(source,monthActivity(data,{...data,incomes:source},jan).events,'income');
   assert.equal(rows.length,2);
   assert.equal(rows[0].amount,6400.25);
+  assert.equal(incomeRate(rows[0]),undefined);
+  assert.equal(incomeRate(rows[1]),2000.25);
+});
+
+test('the per-check amount is independent of the total and a moved check keeps its identity',()=>{
+  const incomes=[{...pay,amount:2300,overrides:[{originalDate:'2027-01-15',newDate:'2027-01-01'}]}];
+  const preview=paycheckOutlook(incomes,today,data.startingDate);
+  assert.deepEqual(preview.months[0].sources[0].dates,['2027-01-01','2027-01-01','2027-01-29']);
+  const [row]=entryRows(incomes,monthActivity(data,{...data,incomes},moveMonth(jan,1)).events,'income');
+  assert.equal(incomeRate(row),2300);
+  assert.equal(row.amount,4600);
 });
 
 test('reviewing a future rate shows the first affected month and three-month net impact',()=>{

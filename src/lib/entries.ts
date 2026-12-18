@@ -80,35 +80,51 @@ export function nextDue(row:EntryRow,from:string) {
   return undefined;
 }
 
-// Count paydays per source, including all versions of that source. A divided
-// paycheck still counts once, and a skipped check does not count.
-export function paycheckOutlook(incomes:Income[], today:string, startingDate:string, todayClosed=false,posted:string[]=[]) {
-  const start = monthOf(today);
-  const extras: {month:Month;name:string;count:number;key:string}[] = [];
-  let next: {name:string;amount:number;date:string} | undefined;
-  for (let index=0;index<12;index++) {
-    const month = moveMonth(start,index);
-    const sources = new Map<string,{name:string;days:Set<string>}>();
-    for (const source of incomes) {
-      if (source.frequency==='gig'||source.frequency==='once'||source.variable) continue;
-      for (const occ of getOccurrencesInMonth(source,month.year,month.month)) {
-        if (occ.isSkipped || occ.amount<=0 || occ.dateStr<startingDate) continue;
-        const pendingToday=occ.dateStr===today && !todayClosed && !posted.includes(
-          postingId({...occ,type:'income',id:source.id,instanceDate:occ.dateStr}));
-        if ((occ.dateStr>today || pendingToday) && (!next || occ.dateStr<next.date)) {
-          next={name:source.name,amount:occ.amount,date:occ.dateStr};
-        }
-        if (source.frequency!=='biweekly') continue;
-        const key = source.seriesId || source.id;
-        if (!sources.has(key)) sources.set(key,{name:source.name,days:new Set()});
-        sources.get(key)!.days.add(occ.originalDate??occ.dateStr);
-      }
+// A split paycheck counts once per source. Use the posting date for display
+// and the original occurrence for identity, even if two checks land together.
+function paydays(incomes:Income[], month:Month, startingDate:string) {
+  return incomes.flatMap(source=>{
+    if (source.frequency==='gig'||source.frequency==='once'||source.variable) return [];
+    return getOccurrencesInMonth(source,month.year,month.month)
+      .filter(occ=>!occ.isSkipped && occ.amount>0 && occ.dateStr>=startingDate)
+      .map(occ=>({source,occ}));
+  }).sort((a,b)=>a.occ.dateStr.localeCompare(b.occ.dateStr));
+}
+
+export function paycheckOutlook(incomes:Income[], today:string, startingDate:string, todayClosed=false,posted:string[]=[],selected=monthOf(today)) {
+  const start=monthOf(today);
+  const months=[1,2].map(step=>{
+    const month=moveMonth(selected,step);
+    const groups=new Map<string,{name:string;checks:Map<string,string>;biweekly:boolean}>();
+    for (const {source,occ} of paydays(incomes,month,startingDate)) {
+      const key=source.seriesId||source.id;
+      if (!groups.has(key)) groups.set(key,{name:source.name,checks:new Map(),biweekly:source.frequency==='biweekly'});
+      const {checks}=groups.get(key)!;
+      const original=occ.originalDate??occ.dateStr;
+      if (!checks.has(original)) checks.set(original,occ.dateStr);
     }
-    for (const [key,source] of sources) {
-      if (source.days.size>=3) extras.push({month,name:source.name,count:source.days.size,key});
+    const sources=Array.from(groups,([key,{name,checks,biweekly}])=>({
+      key,name,dates:Array.from(checks.values()),extra:biweekly && checks.size>=3
+    }));
+    return {month,sources};
+  });
+  let next: {name:string;amount:number;date:string} | undefined;
+  for (let index=0;index<12 && !next;index++) {
+    for (const {source,occ} of paydays(incomes,moveMonth(start,index),startingDate)) {
+      if (occ.dateStr<today || (occ.dateStr===today && (todayClosed || posted.includes(
+        postingId({...occ,type:'income',id:source.id,instanceDate:occ.dateStr}))))) continue;
+      next={name:source.name,amount:occ.amount,date:occ.dateStr};
+      break;
     }
   }
-  return {next,extras};
+  return {next,months};
+}
+
+// A monthly sum must never read like the value of an individual check.
+export function incomeRate(row:EntryRow) {
+  const deposits=row.events.filter(e=>!e.isSkipped && e.amount>0);
+  if (!deposits.length || deposits.some(e=>e.isSplit || cents(e.amount)!==cents(deposits[0].amount))) return;
+  return deposits[0].amount;
 }
 
 export function entryImpact(data:CashFlowData,before:EntryPlan,after:EntryPlan,month:Month,today:string,kind:EntryKind) {

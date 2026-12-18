@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from 'react';
 import type { CashFlowData, DayEvent, Expense, Income } from '@/lib/types';
 import {
   EntryDraft, EntryKind, EntryPatch, EntryPlan, EntryRow, Month, entryImpact,
-  entryRows, nextDue, keyOf, monthActivity, monthLabel, monthOf, moveMonth, paycheckOutlook
+  entryRows, incomeRate, keyOf, monthActivity, monthLabel, monthOf, moveMonth, paycheckOutlook
 } from '@/lib/entries';
 import { cents, formatCurrency as money, shortDate } from '@/lib/projection';
 import { parseDate } from '@/lib/schedule';
@@ -29,6 +29,7 @@ interface EntriesProps {
   categories:{value:string;label:string;color:string}[];
   labels:Record<string,string>;
   add:()=>void;
+  move:(event:DayEvent)=>void;
   open:(selection:Selection)=>void;
 }
 
@@ -47,38 +48,35 @@ function MonthPicker({month,choose,today,data}:Pick<EntriesProps,'month'|'choose
 
 function Paydays({plan,today,data,choose,month}:Pick<EntriesProps,'plan'|'today'|'data'|'choose'|'month'>) {
   const check=data.checkpoints?.find(c=>c.date===today);
-  const {next,extras}=useMemo(()=>paycheckOutlook(plan.incomes,today,data.startingDate,
-    check?.timing==='closing',check?.timing==='partial'?check.includedEntries:undefined),
-    [plan.incomes,today,data.startingDate,check]);
-  if (!next && !extras.length) return null;
-  return <div className="panel cf-paydays">
-    {next && <div className="between">
+  const {next,months}=useMemo(()=>paycheckOutlook(plan.incomes,today,data.startingDate,
+    check?.timing==='closing',check?.timing==='partial'?check.includedEntries:undefined,month),
+    [plan.incomes,today,data.startingDate,check,month]);
+  const limit=keyOf(moveMonth(monthOf(today),179));
+  const upcoming=months.filter(m=>m.sources.length && keyOf(m.month)<=limit);
+  const current=keyOf(month)===today.slice(0,7);
+  if (!(next && current) && !upcoming.length) return null;
+  return <section className="panel cf-paydays">
+    {next && current && <div className="between">
       <div><h3>Next paycheck</h3><div className="muted">{next.name} · {fullDate(next.date)}</div></div>
       <strong className="green">{money(next.amount)}</strong>
     </div>}
-    {extras.length>0 && <div className="cf-extra">
-      <div className="muted">Extra biweekly paychecks · Next 12 months</div>
-      <div className="flex gap-2 flex-wrap mt-1">
-        {extras.map(e=><button key={keyOf(e.month)+e.key} onClick={()=>choose(e.month)}
-          aria-pressed={keyOf(e.month)===keyOf(month)}>
-          {monthLabel(e.month,true)} · {e.count} checks
-          {new Set(extras.map(x=>x.key)).size>1 && <span> · {e.name}</span>}
-        </button>)}
-      </div>
-    </div>}
-  </div>;
+    {upcoming.map(({month:m,sources})=><button className="cf-pay-month" key={keyOf(m)} onClick={()=>choose(m)}>
+      <span className="between"><b>{monthLabel(m)}</b><Icon name="right" size={16}/></span>
+      {sources.map(s=><span className="between" key={s.key}>
+        <span>{s.name}<small className="muted">{s.dates.map(shortDate).join(', ')}</small></span>
+        <b className={s.extra?'green':'muted'}>{s.dates.length} {s.dates.length===1?'check':'checks'}</b>
+      </span>)}
+    </button>)}
+  </section>;
 }
 
-function description(row:EntryRow,labels:Record<string,string>,today:string) {
+function description(row:EntryRow,labels:Record<string,string>,today:string,showAmounts=false) {
   const {current:item,events}=row;
   const paid=events.filter(e=>!e.isSkipped);
-  const inCurrentMonth = events[0]?.instanceDate.slice(0,7)===today.slice(0,7);
-  const next=inCurrentMonth?nextDue(row,today):undefined;
   const skipped=events.length-paid.length;
-  const parts=[labels[item.frequency]];
-  if (paid.length>1) parts.push(paid.length+' entries');
-  if (next) parts.push((item.frequency==='once'?'':'Next ')+shortDate(next));
-  else if (paid.length) parts.push(shortDate(paid[0].instanceDate));
+  const current=row.versions.find(v=>v.id===paid[0]?.id)??item;
+  const parts=[labels[current.frequency]];
+  if (paid.length) parts.push(paid.map(e=>shortDate(e.instanceDate)+(showAmounts?' '+money(e.amount):'')).join(', '));
   if (skipped) parts.push(skipped===1?'Skipped '+shortDate(events.find(e=>e.isSkipped)!.instanceDate):skipped+' skipped');
   if (item.frequency==='gig' && !events.length) parts.push('No payments logged');
   if (!events.length && item.frequency!=='gig' && !item.endDate) {
@@ -90,15 +88,16 @@ function description(row:EntryRow,labels:Record<string,string>,today:string) {
 }
 
 export function Entries(props:EntriesProps) {
-  const {kind,data,plan,today,month,choose,add,open,categories,labels}=props;
+  const {kind,data,plan,today,month,choose,add,open,move,categories,labels}=props;
   const [byDate,setByDate]=useState(false);
   const [collapsed,setCollapsed]=useState<string[]>([]);
   const touch = useRef<{x:number;y:number}|null>(null);
   const income=kind==='income';
   const monthly=useMemo(()=>monthActivity(data,plan,month),[data,plan,month]);
   const rows=useMemo(()=>entryRows(income?plan.incomes:plan.expenses,monthly.events,kind),[income,kind,plan,monthly]);
-  const listed=rows.filter(r=>r.events.length || r.current.frequency==='gig');
-  const other=rows.filter(r=>!r.events.length && r.current.frequency!=='gig');
+  const visible=(r:EntryRow)=>r.events.length>0 && (!income || incomeType(r)===0 || r.amount>0);
+  const listed=rows.filter(visible);
+  const other=rows.filter(r=>!visible(r));
   const rowMap=new Map(rows.flatMap(r=>r.versions.map(item=>[item.id,r] as const)));
   const dated=monthly.events.filter(e=>e.type===kind);
   const sections=income ? incomeTypes.map((label,i)=>({key:label,label,rows:listed.filter(r=>incomeType(r)===i),color:''}))
@@ -107,10 +106,19 @@ export function Entries(props:EntriesProps) {
       return c.value===(categories.some(cat=>cat.value===key)?key:'other');
     })}));
   function rowButton(row:EntryRow,inactive=false) {
-    return <button className="cf-entry-row" key={row.key} onClick={()=>open({row})}>
-      <span><b>{row.current.name}</b><small>{description(row,labels,today)}</small></span>
-      <strong className={income && !inactive?'green':''}>{inactive?'':money(row.amount)}</strong><Icon name="right" size={16}/>
-    </button>;
+    const recurring=income && !inactive && !['once','gig'].includes(row.current.frequency);
+    const rate=recurring?incomeRate(row):undefined;
+    const single=!inactive && row.events.length===1 && !row.events[0].isSkipped;
+    return <div key={row.key} className="cf-entry-line">
+      <button className="cf-entry-row" onClick={()=>open({row})}>
+        <span><b>{row.current.name}</b><small>{description(row,labels,today,recurring && rate===undefined)}</small></span>
+        {!inactive && <strong className={income?'green':''}>{money(rate??row.amount)}
+          {recurring && <small>{rate===undefined?'Month total':incomeType(row)===0?'Per check':'Per deposit'}</small>}
+        </strong>}
+        {!single && <Icon name="right" size={16}/>}
+      </button>
+      {single && <MoveButton event={row.events[0]} move={move}/>}
+    </div>;
   }
   function swipe(x:number,y:number) {
     const start=touch.current;
@@ -130,15 +138,15 @@ export function Entries(props:EntriesProps) {
     </div>
     <section className="panel cf-month-summary">
       <MonthPicker {...props}/>
-      <div className="cf-month-values">
+      {income?<div className="cf-month-values">
         <div><span>Income</span><strong className="green">{money(monthly.income)}</strong></div>
         <div><span>Expenses</span><strong>{money(monthly.expenses)}</strong></div>
         <div><span>Monthly net</span><strong className={monthly.net<0?'negative':''}>{signed(monthly.net)}</strong></div>
-      </div>
+      </div>:<div className="between cf-expense-total"><span className="muted">Total expenses</span><strong>{money(monthly.expenses)}</strong></div>}
       {keyOf(month)===data.startingDate.slice(0,7) && !data.startingDate.endsWith('-01') &&
         <p className="muted text-center pb-2">Tracking starts {shortDate(data.startingDate)}</p>}
     </section>
-    {income ? <Paydays {...props}/> : <div className="group picker">
+    {!income && <div className="group picker">
       <button aria-pressed={!byDate} onClick={()=>setByDate(false)}>By category</button>
       <button aria-pressed={byDate} onClick={()=>setByDate(true)}>By due date</button>
     </div>}
@@ -146,11 +154,14 @@ export function Entries(props:EntriesProps) {
       No {income?'income':'expenses'} scheduled for {monthLabel(month)}.
     </p>}
     {byDate ? dated.length>0 && <section className="panel">
-      {dated.map((e,i)=><button className="cf-entry-row dated" key={i} onClick={()=>open({row:rowMap.get(e.id)!,event:e})}>
-        <span className="cf-day">{parseDate(e.instanceDate).getDate()}</span>
-        <span><b>{e.name}</b><small>{categories.find(c=>c.value===e.category)?.label??'Other'}{e.isOverride && !e.isSkipped?' · Edited':''}</small></span>
-        <strong className={e.isSkipped?'muted':''}>{e.isSkipped?'Skipped':money(e.amount)}</strong><Icon name="right" size={16}/>
-      </button>)}
+      {dated.map((e,i)=><div key={i} className="cf-entry-line">
+        <button className="cf-entry-row dated" onClick={()=>open({row:rowMap.get(e.id)!,event:e})}>
+          <span className="cf-day">{parseDate(e.instanceDate).getDate()}</span>
+          <span><b>{e.name}</b><small>{categories.find(c=>c.value===e.category)?.label??'Other'}{e.isOverride && !e.isSkipped?' · Edited':''}</small></span>
+          <strong className={e.isSkipped?'muted':''}>{e.isSkipped?'Skipped':money(e.amount)}</strong>
+        </button>
+        <MoveButton event={e} move={move}/>
+      </div>)}
     </section> : sections.filter(s=>s.rows.length).map(section=>{
       const closed=collapsed.includes(section.key);
       return <section key={section.key} className="panel">
@@ -163,6 +174,7 @@ export function Entries(props:EntriesProps) {
         {!closed && section.rows.map(r=>rowButton(r))}
       </section>;
     })}
+    {income && <Paydays {...props}/>}
     {other.length>0 && <details className="panel cf-other">
       <summary>Other schedules &amp; past entries ({other.length})</summary>
       {other.map(r=>rowButton(r,true))}
@@ -170,12 +182,21 @@ export function Entries(props:EntriesProps) {
   </div>;
 }
 
+function MoveButton({event,move}:{event:DayEvent;move:EntriesProps['move']}) {
+  if (event.isSkipped) return null;
+  return <button className="link cf-move-date" aria-label={'Move '+event.name+' from '+shortDate(event.instanceDate)}
+    onClick={()=>move(event)}>Move</button>;
+}
+
 const choices = {
   income: [['income','Recurring income','Paychecks and regular deposits'],['income-once','One-time income','A refund, bonus or gift'],['gig-income','Gig income','Log payments as they come in']],
   expense: [['expense','Recurring expense','Bills, subscriptions and split payments'],['expense-once','One-time expense','A single purchase or payment'],['payment-plan','Payment plan','A fixed number of installments'],['credit-card','Credit card','Track a balance, interest and payments']]
 };
-export function AddEntry({kind,choose,close}:{kind:EntryKind;choose:(name:string)=>void;close:()=>void}) {
+export function AddEntry({kind,choose,close,hasGigs}:{kind:EntryKind;hasGigs:boolean;choose:(name:string)=>void;close:()=>void}) {
   return <Modal title={'Add '+kind} onClose={close}>
+    {kind==='income' && hasGigs && <button className="cf-entry-row" onClick={()=>choose('gig-payment')}>
+      <span><b>Log gig payment</b><small>Add a payment to an existing source</small></span><Icon name="right" size={17}/>
+    </button>}
     {choices[kind].map(([id,label,note])=><button key={id} className="cf-entry-row" onClick={()=>choose(id)}>
       <span><b>{label}</b><small>{note}</small></span><Icon name="right" size={17}/>
     </button>)}
@@ -197,6 +218,7 @@ type SheetProps = {
   history:React.ReactNode;
   debt?:{remaining:number;isPaidOff:boolean;payoffDate:string|null;neverPaysOff:boolean};
   occurrence:(e:DayEvent)=>void;
+  move:EntriesProps['move'];
   payment:(payment?:NonNullable<Income['scheduledPayments']>[number])=>void;
   deletePayment:(id:string)=>void;
   clearPast:()=>void;
@@ -216,11 +238,11 @@ export function EntryActions(p:SheetProps) {
   return <Modal title={item.name} onClose={p.close}>
     <div className="cf-form cf-entry-actions">
       <div className="between">
-        <span className="muted">{p.labels[item.frequency]} · {event?fullDate(event.instanceDate):monthLabel(p.month,true)}</span>
+        <span className="muted">{event?fullDate(event.instanceDate):monthLabel(p.month,true)+' total'}</span>
         <strong>{money(event?.amount??row.amount)}</strong>
       </div>
       {recurring && <div className="muted">
-        {money(item.amount)} {item.frequency==='split'?'per month': 'scheduled'}{item.startDate && ' from '+fullDate(item.startDate)}
+        {money(item.amount)} {item.frequency==='split'?'per month':p.labels[item.frequency].toLowerCase()}{item.startDate && ' from '+fullDate(item.startDate)}
         {item.endDate && ' through '+fullDate(item.endDate)}
       </div>}
       {p.debt && <div className="panel p-3">
@@ -236,10 +258,13 @@ export function EntryActions(p:SheetProps) {
       {recurring && item.endDate && !expense?.goalId && <button className="plain" onClick={p.resume}>Remove end date</button>}
       {recurring && active.length>0 && <div>
         <h3>{event?'Selected entry':'This month’s entries'}</h3>
-        {active.map((e,i)=><button className="cf-entry-row" key={i} onClick={()=>p.occurrence(e)}>
-          <span><b>{fullDate(e.instanceDate)}</b><small>{e.isSkipped?'Restore payment':'Edit or skip'}{e.isSplit?' · Part '+e.splitPart:''}</small></span>
-          <strong>{e.isSkipped?'Skipped':money(e.amount)}</strong><Icon name="right" size={16}/>
-        </button>)}
+        {active.map((e,i)=><div key={i} className="cf-entry-line">
+          <button className="cf-entry-row" onClick={()=>p.occurrence(e)}>
+            <span><b>{fullDate(e.instanceDate)}</b><small>{e.isSkipped?'Restore payment':'Edit or skip'}{e.isSplit?' · Part '+e.splitPart:''}</small></span>
+            <strong>{e.isSkipped?'Skipped':money(e.amount)}</strong>
+          </button>
+          <MoveButton event={e} move={p.move}/>
+        </div>)}
       </div>}
       {gig && payments.length>0 && <div>
         <h3>Logged payments</h3>

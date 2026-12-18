@@ -1,10 +1,53 @@
 import type { CashFlowData, DayEvent, Expense, Income } from './types';
 import { cents, forecast, LedgerDay, monthEnd, netCents, projectDays, type Budget } from './projection';
-import { monthOf } from './entries';
+import { monthOf, type EntryPatch, type EntryPlan } from './entries';
+import { formatDateStr, getOccurrencesInMonth, parseDate } from './schedule';
+import { changeTransfer } from './goalPlanning';
+import { syncGoalExpense } from './goals';
 
 export type Clearances = Record<string,string[]>;
 type Stored<T> = T & {clearedEntries?:string[]};
 const owner = (event:DayEvent) => event.type+':'+event.id;
+
+// A date change belongs to one posting, even when two checks share a day
+// or only one part of a split is late. Preview and commit the same patch.
+export function movePosting(plan:EntryPlan,event:DayEvent,to:string,today:string):EntryPatch|undefined {
+  if (event.isSkipped || event.instanceDate===to || formatDateStr(parseDate(to))!==to) return;
+  const item=(event.type==='income'?plan.incomes:plan.expenses).find(i=>i.id===event.id);
+  if (!item) return;
+  const originalDate=event.originalDate??event.instanceDate;
+  const prior=item.overrides?.find(o=>o.originalDate===originalDate);
+  const override=event.splitPart===2 && prior?.split
+    ? {...prior,split:{...prior.split,secondDate:to}}
+    : {...prior,originalDate,newDate:to};
+  const restore=to===originalDate && !prior?.split && !prior?.note && prior?.newAmount==null;
+  const goal='goalId' in item && item.goalId && (item.goalRole??'contribution')==='contribution'
+    ? plan.goals?.find(g=>g.id===item.goalId) : undefined;
+  let patch:EntryPatch;
+  if (goal) {
+    const next=changeTransfer(goal,plan.expenses,originalDate,restore?undefined:override);
+    patch={goals:plan.goals?.map(g=>g.id===goal.id?next:g),expenses:syncGoalExpense(next,plan.expenses,today)};
+  } else {
+    function change<T extends Income|Expense>(entry:T):T {
+      if (entry.id!==event.id) return entry;
+      if (entry.frequency==='gig') return {...entry,scheduledPayments:entry.scheduledPayments?.map(p=>
+        p.id===event.paymentId?{...p,date:to}:p)};
+      if (entry.frequency==='once' && !prior) return {...entry,date:to};
+      const overrides=(entry.overrides??[]).filter(o=>o.originalDate!==originalDate);
+      if (!restore) overrides.push(override);
+      return {...entry,overrides:overrides.length?overrides:undefined};
+    }
+    patch=event.type==='income'?{incomes:plan.incomes.map(change)}:{expenses:plan.expenses.map(change)};
+  }
+  // End dates, debt payoff and a completed savings schedule may suppress
+  // a posting at its new date. Never turn a move into an accidental deletion.
+  const moved=(patch.incomes??patch.expenses)?.find(i=>i.id===event.id);
+  const {year,month}=monthOf(to);
+  const landed=moved && getOccurrencesInMonth(moved,year,month).some(o=>
+    !o.isSkipped && o.dateStr===to && o.splitPart===event.splitPart && o.paymentId===event.paymentId &&
+    (item.frequency==='once' || item.frequency==='gig' || (o.originalDate??o.dateStr)===originalDate));
+  return landed?patch:undefined;
+}
 
 // A moved, split or repriced payment needs a fresh review. Notes and other
 // cosmetic edits do not invalidate the user's check.

@@ -137,11 +137,19 @@ button:disabled { opacity:.5; cursor:default }
 .cf-month-values>div+div { border-left:1px solid var(--line) }
 .cf-month-values span,.cf-entry-row small,.cf-comparison small { display:block;color:var(--dim);font-size:12px;font-weight:450 }
 .cf-month-values strong { display:block;font-size:clamp(14px,4vw,19px);letter-spacing:-.45px;margin-top:3px;font-weight:650 }
-.cf-paydays { padding:13px 14px }
-.cf-paydays .muted { margin-top:2px }
-.cf-extra { margin-top:10px;border-top:1px solid var(--line);padding-top:10px }
-.cf-extra button { border-radius:9px;color:var(--blue);background:#1b2a44;font-size:12px;padding:0 10px;font-weight:550 }
-.cf-extra button[aria-pressed=true] { background:#2856b9;color:white }
+.cf-paydays>.between,.cf-pay-month,.cf-expense-total { padding:11px 13px }
+.cf-pay-month { width:100%;display:block;text-align:left }
+.cf-pay-month:not(:first-child),.cf-expense-total { border-top:1px solid var(--line) }
+.cf-pay-month .between+.between { margin-top:7px;flex-wrap:nowrap;font-size:13px }
+.cf-pay-month b { flex-shrink:0 }
+.cf-pay-month svg { color:var(--blue) }
+.cf-pay-month small { display:block;margin-top:2px }
+.cf-entry-line { display:flex;align-items:center }
+.cf-entry-line+.cf-entry-line,.cf-cat+.cf-entry-line { border-top:1px solid var(--line) }
+.cf-entry-line>.cf-entry-row { min-width:0;flex:1 }
+.cf-entry-line>.cf-entry-row:not(:last-child) { padding-right:5px }
+.cf-entry-line .cf-move-date { margin-right:7px }
+.cf-move-date { min-width:44px;flex:none }
 .cf-cat,.cf-entry-row { display:flex;align-items:center;gap:9px;width:100%;padding:10px 13px;text-align:left;line-height:1.35 }
 .cf-entry-row { min-height:60px }
 .cf-cat { background:#18253b;font-size:13px;font-weight:600 }
@@ -151,7 +159,7 @@ button:disabled { opacity:.5; cursor:default }
 .cf-entry-row>svg:last-child:nth-child(2) { margin-left:auto }
 .cf-entry-row b { font-weight:590 }
 .cf-entry-row small { margin-top:3px }
-.cf-entry-row+.cf-entry-row,.cf-cat+.cf-entry-row,.cf-other .cf-entry-row { border-top:1px solid var(--line) }
+.cf-entry-row+.cf-entry-row,.cf-other .cf-entry-line { border-top:1px solid var(--line) }
 .cf-entry-row .cf-day { color:var(--blue);display:grid;place-items:center;flex:0 0 30px;height:33px;background:#1c2d49;border-radius:8px;font-weight:600 }
 .cf-other summary { cursor:pointer;color:var(--dim);padding:14px;font-size:13px }
 .cf-entry-actions .cf-entry-row { padding-inline:0 }
@@ -175,7 +183,19 @@ button:disabled { opacity:.5; cursor:default }
 .cf-book .cf-month-values small { display:block;margin-top:2px;font-size:12px;color:var(--blue) }
 .cf-book .cf-book-tools { margin-top:2px;gap:4px }
 .cf-book .cf-book-tools select { font-size:14px }
-.cf-book-tools+.cf-calendar,.cf-book-tools+.group.picker { margin-top:0 }
+.cf-book-tools+.cf-calendar,.cf-book-tools+.cf-ledger { margin-top:0 }
+.cf-book-tools button[aria-pressed=true] { text-decoration:underline;text-underline-offset:4px }
+.cf-ledger>*+* { margin-top:8px }
+.cf-app .cf-idle { flex-wrap:nowrap;min-height:44px;scroll-margin:12px 0 100px;padding-left:13px;border-radius:9px }
+.cf-idle+.cf-idle { margin-top:0;border-top:1px solid var(--line);border-radius:0 }
+.cf-idle h3 { font-size:13px;color:var(--dim) }
+.cf-idle .muted { margin-left:auto }
+.cf-idle .link { width:44px;font-size:22px }
+.cf-idle[data-highlight=true] { background:#18305b }
+.cf-move-body { padding:4px 15px 12px }
+.cf-move-body .calgrid { margin:0 0 10px;row-gap:0 }
+.cf-move-body .calgrid button[aria-pressed=true]:enabled { background:#2856b9;color:white }
+.cf-move-body .calgrid button:disabled { text-decoration:line-through }
 .cf-book .calgrid { row-gap:1px }
 .cf-book .calgrid button>span { height:5px;display:flex;gap:3px }
 .cf-book .calgrid button .deposit { background:var(--green) }
@@ -196,6 +216,7 @@ button:disabled { opacity:.5; cursor:default }
 .cf-day-total { font-size:13px;padding:8px 0;border-top:1px solid var(--line) }
 .cf-day-card .between .link { width:44px;font-size:22px }
 .cf-day-card>.between.muted { border-top:1px solid var(--line);padding:8px 0;font-size:13px }
+.cf-posting .cf-move-date { margin-right:-5px;margin-left:4px }
 .cf-posting { display:flex;align-items:center;border-top:1px solid var(--line);gap:3px }
 .cf-book .cf-posting .event { display:flex;justify-content:space-between;text-align:left;flex:1;min-width:0;padding:9px 0;font-size:14px;border:none }
 .cf-posting .event b { text-align:right;font-weight:620;flex-shrink:0;max-width:50% }

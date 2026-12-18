@@ -8,9 +8,12 @@ export const confirmed = (goal:SavingsGoal) => goal.confirmedBalance ??
   {amount:goal.savedSoFar,date:goal.savedAsOfDate};
 export const linkedGoal = (goal:SavingsGoal, expenses:Expense[]) =>
   expenses.some(e=>e.goalId===goal.id && e.goalRole!=='history');
-export const goalStage = (goal:SavingsGoal, expenses:Expense[]) =>
-  cents(confirmed(goal).amount)>=cents(goal.targetAmount) ? 'Funded' :
-    linkedGoal(goal,expenses)?'Actively saving':'Wish list';
+export function goalStatus(goal:SavingsGoal,expenses:Expense[],today:string) {
+  const anchor=anchorGoal(goal,expenses,today);
+  const active=linkedGoal(goal,expenses);
+  const stage=cents(anchor.savedSoFar)>=cents(goal.targetAmount)?'Funded':active?'Actively saving':'Wish list';
+  return {goal,anchor,active,stage};
+}
 export const later = (today:string,months:number)=>formatDateStr(addMonthsClamped(parseDate(today),months));
 
 // Older budgets kept one-off changes only on the linked expense. The automatic
@@ -32,12 +35,29 @@ export function changeTransfer(goal:SavingsGoal,expenses:Expense[],date:string,e
   return {...goal,skippedDates:skipped.length?skipped.sort():undefined,transferEdits:adjustments};
 }
 
-// Keep the last explicit bank figure separate from our estimate when a rate
-// changes. Wishes have no past scheduled transfers to roll forward.
+// The last manual balance covers its entire day. Count the checkbook entries
+// kept since then, including earlier rates, without needing a clearance mark.
+// A wish without transfers never accrues savings simply because time passed.
+function keptSavings(goal:SavingsGoal,expenses:Expense[],today:string) {
+  const base=confirmed(goal);
+  const transfers=expenses.filter(e=>e.goalId===goal.id && e.goalRole!=='payment' && e.category==='savings');
+  if (!transfers.length || base.date>=today) return base.amount;
+  const start=parseDate(base.date),end=parseDate(today);
+  let saved=cents(base.amount);
+  for (let d=new Date(start.getFullYear(),start.getMonth(),1); d<=end; d.setMonth(d.getMonth()+1)) {
+    for (const item of transfers) {
+      for (const occ of getOccurrencesInMonth(item,d.getFullYear(),d.getMonth())) {
+        if (occ.dateStr>base.date && occ.dateStr<=today && !occ.isSkipped) saved+=cents(occ.amount);
+      }
+    }
+  }
+  return saved/100;
+}
+
 export function anchorGoal(goal:SavingsGoal, expenses:Expense[], today:string):SavingsGoal {
   const actual=confirmed(goal);
   const scheduled={...goal,transferEdits:transferEdits(goal,expenses)};
-  const amount=linkedGoal(goal,expenses)?projectGoal(scheduled,today).savedToday:actual.amount;
+  const amount=keptSavings(goal,expenses,today);
   return {...scheduled,savedSoFar:amount,savedAsOfDate:goal.savedAsOfDate>today?goal.savedAsOfDate:today,
     confirmedBalance:actual};
 }

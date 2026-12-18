@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import type { CashFlowData, SavingsGoal } from '@/lib/types';
 import type { EntryPlan } from '@/lib/entries';
-import { anchorGoal, confirmed, linkedGoal } from '@/lib/goalPlanning';
+import { anchorGoal, linkedGoal } from '@/lib/goalPlanning';
 import { financingTerms } from '@/lib/goals';
 import { formatCurrency as money, offsetDay } from '@/lib/projection';
 import GoalCalculator from '../GoalCalculator';
@@ -17,23 +17,21 @@ type Props = {
 export default function SavingsGoalForm({goal,data,plan,today,wish,onSave,onClose}:Props) {
   const [id]=useState(()=>goal?.id??crypto.randomUUID?.()??Date.now().toString());
   const [active,setActive]=useState(goal?linkedGoal(goal,plan.expenses):!wish);
-  const actual=goal?confirmed(goal):{amount:0,date:today};
+  const anchor=useMemo(()=>goal?anchorGoal(goal,plan.expenses,today):null,[goal,plan.expenses,today]);
   const [name,setName]=useState(goal?.name??'');
   const [price,setPrice]=useState(goal?.targetAmount.toString()??'');
-  const [saved,setSaved]=useState(String(actual.amount));
+  const [saved,setSaved]=useState(String(anchor?.savedSoFar??0));
   const [start,setStart]=useState(goal?.startDate??offsetDay(today,1));
   const [note,setNote]=useState(goal?.note??'');
   const [financed,setFinanced]=useState(!!goal?.financing);
   const [total,setTotal]=useState(goal?.financing?.totalPrice.toString()??'');
   const [apr,setApr]=useState(String(goal?.financing?.apr??0));
   const [term,setTerm]=useState(String(goal?.financing?.termMonths??60));
-  const anchor=useMemo(()=>goal?anchorGoal(goal,plan.expenses,today):null,[goal,plan.expenses,today]);
-  const keepEstimate=active && anchor && Number(saved)===actual.amount;
+  const unchanged=anchor && Number(saved)===anchor.savedSoFar;
   const draft: SavingsGoal={
     id,name:name.trim(),targetAmount:Number(price),startDate:start,note:note.trim()||undefined,
-    savedSoFar:keepEstimate?anchor.savedSoFar:Number(saved),
-    savedAsOfDate:keepEstimate?anchor.savedAsOfDate:Number(saved)===actual.amount?actual.date:today,
-    confirmedBalance:keepEstimate?actual:undefined,monthlyAmount:goal?.monthlyAmount??0,
+    savedSoFar:Number(saved),savedAsOfDate:unchanged?anchor.savedAsOfDate:today,
+    confirmedBalance:unchanged?anchor.confirmedBalance:undefined,monthlyAmount:goal?.monthlyAmount??0,
     transferEdits:active && start===goal?.startDate?anchor?.transferEdits:undefined,
     skippedDates:start===goal?.startDate?goal?.skippedDates:undefined,planBy:goal?.planBy??'amount',targetDate:goal?.targetDate,
     financing:financed?{totalPrice:Number(total),apr:Number(apr),termMonths:Number(term)}:undefined
@@ -58,11 +56,11 @@ export default function SavingsGoalForm({goal,data,plan,today,wish,onSave,onClos
     <label>What are you saving for?<input value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. New tires" maxLength={100}/></label>
     <div className="cf-fields">
       <label>{financed?'Down payment':'Price'} ($)<input type="number" inputMode="decimal" step="0.01" min="0.01" value={price} onChange={e=>setPrice(e.target.value)}/></label>
-      <label>Confirmed ($)<input type="number" inputMode="decimal" step="0.01" min="0" value={saved} onChange={e=>setSaved(e.target.value)}/></label>
+      <label>Already saved ($)<input type="number" inputMode="decimal" step="0.01" min="0" value={saved} onChange={e=>setSaved(e.target.value)}/></label>
     </div>
     {active && <label>{goal?'Contribution start':'First contribution'}<input type="date" value={start}
       min={goal?undefined:offsetDay(today,1)} onChange={e=>setStart(e.target.value)}/></label>}
-    {active && !goal && start && start<=today && <p className="caution">Include savings through today in Confirmed and choose a future contribution date.</p>}
+    {active && !goal && start && start<=today && <p className="caution">Include savings through today and choose a future contribution date.</p>}
     {active && goal && goal.startDate!==start && (!!goal.skippedDates?.length || !!anchor?.transferEdits?.length) &&
       <p className="caution">Changing the start date resets individual transfer edits and skips on the new schedule.</p>}
     <details open={financed||!!note}>
