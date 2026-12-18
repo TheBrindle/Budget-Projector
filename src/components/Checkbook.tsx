@@ -28,7 +28,7 @@ export function Checkbook({data,plan,today,selected,choose,timeRange,setRange,mo
   const [view,setView]=useState<BookView>('Every day');
   const calendar=view==='Calendar';
   const [focused,setFocused]=useState('');
-  const [outstanding,setOutstanding]=useState(false);
+  const [compact,setCompact]=useState(false);
   const [adding,setAdding]=useState('');
   const swipe=useRef<{x:number;y:number}|null>(null);
   const ledger=useRef<HTMLDivElement>(null);
@@ -44,8 +44,8 @@ export function Checkbook({data,plan,today,selected,choose,timeRange,setRange,mo
   const initial=thisMonth && today>=data.startingDate?today:days[0]?.date;
   const validMonths:Month[]=[];
   for (let d=monthOf(data.startingDate);keyOf(d)<=lastKey;d=moveMonth(d,1)) validMonths.push(d);
-  const outstandingEntry=(e:DayEvent)=>!e.isSkipped && !cleared(data.clearances,e);
-  const count=days.reduce((n,d)=>n+d.events.filter(outstandingEntry).length,0);
+  const uncleared=(e:DayEvent)=>!e.isSkipped && !cleared(data.clearances,e);
+  const count=compact?days.reduce((n,d)=>n+d.events.filter(uncleared).length,0):0;
   function select(m:Month) {
     choose(m);setFocused('');
     window.scrollTo(0,0);
@@ -55,17 +55,17 @@ export function Checkbook({data,plan,today,selected,choose,timeRange,setRange,mo
     if (keyOf(month)>=firstKey && keyOf(month)<=lastKey) select(month);
   }
   function jump(date:string) {
-    setOutstanding(false);setFocused(date);
+    setCompact(false);setFocused(date);
     requestAnimationFrame(()=>{
       const target=ledger.current?.querySelector<HTMLElement>('[data-date="'+date+'"]');
       if (target) target.scrollIntoView({block:'nearest'});
     });
   }
-  const everyDay=view==='Every day' && !outstanding;
+  const everyDay=view==='Every day' && !compact;
   const untracked=everyDay && key===firstKey?Number(data.startingDate.slice(8))-1:0;
   const matches=days.filter(d=>{
     if (calendar) return d.date===(focused||initial);
-    if (outstanding) return d.events.some(outstandingEntry);
+    if (compact) return d.events.some(uncleared);
     if (everyDay) return true;
     return d.date===focused || d.date===today || d.events.length || d.recorded!=null || d.recordedOpening!=null || d.recordedPartial!=null;
   });
@@ -79,7 +79,7 @@ export function Checkbook({data,plan,today,selected,choose,timeRange,setRange,mo
       if (Math.abs(dx)>56 && Math.abs(dx)>1.6*Math.abs(p.clientY-start.y)) step(dx<0?1:-1);
     }}>
     <div className="between">
-      <h2>Checkbook</h2>
+      <h2>Daily</h2>
       {!trial && initial && <button className="plain solid" onClick={()=>setAdding(focused||initial)}>+ Entry</button>}
     </div>
     <section className="panel cf-month-summary">
@@ -100,16 +100,22 @@ export function Checkbook({data,plan,today,selected,choose,timeRange,setRange,mo
           </button>)}
       </div>}
     </section>
-    <div className="group picker" role="group" aria-label="Checkbook view">
+    <div className="group picker" role="group" aria-label="Daily view">
       {views.map(v=><button key={v} aria-pressed={view===v} onClick={()=>{
-        setView(v);setOutstanding(false);setFocused('');
+        setView(v);setCompact(false);setFocused('');
       }}>{v}</button>)}
     </div>
     <div className="between cf-book-tools">
       <button className="link" disabled={today<data.startingDate} onClick={()=>{if(!thisMonth) select(current);jump(today)}}>Today</button>
-      {!calendar && <button className="link" aria-pressed={outstanding} onClick={()=>setOutstanding(!outstanding)}>
-        {outstanding?'Show all entries':'Outstanding ('+count+')'}
-      </button>}
+      {!calendar && <div className="cf-entry-view" role="group" aria-label="Entry display" data-compact={compact}>
+        {(['Full','Compact'] as const).map(label=>{
+          const selected=compact===(label==='Compact');
+          return <button key={label} aria-controls="daily-entries" aria-pressed={selected}
+            onClick={()=>setCompact(label==='Compact')}>
+            {selected && <Icon name="check" size={14}/>}{label}
+          </button>;
+        })}
+      </div>}
       <select aria-label="Projection range" value={range} onChange={e=>{
         const value=e.target.value as keyof typeof ranges;
         if (key>keyOf(moveMonth(current,ranges[value]-1))) select(current);
@@ -136,9 +142,11 @@ export function Checkbook({data,plan,today,selected,choose,timeRange,setRange,mo
       <div className="cf-legend"><span className="green">● Income</span><span>● Bill</span>
         <span className="caution">Low</span><span className="negative">Below floor</span></div>
     </div>}
-    {outstanding && <p className="muted">Showing uncleared entries for the full month. Closing balances include cleared entries.</p>}
+    {compact && count>0 && <p className="muted" role="status">
+      Showing {count} uncleared {count===1?'entry':'entries'}. Balances include cleared entries.
+    </p>}
     {!canClear && <p className="muted">Mark entries as cleared in Reality.</p>}
-    <div ref={ledger} className="cf-ledger">
+    <div ref={ledger} id="daily-entries" className="cf-ledger">
       {Array.from({length:untracked},(_,i)=>{
         const date=key+'-'+String(i+1).padStart(2,'0');
         return <div className="between cf-idle muted" key={date} data-date={date}>
@@ -154,12 +162,12 @@ export function Checkbook({data,plan,today,selected,choose,timeRange,setRange,mo
             {addButton}
           </div>;
         }
-        const filtered=outstanding?outstandingForDay(d.events,data.clearances):null;
+        const filtered=compact?outstandingForDay(d.events,data.clearances):null;
         return <section className="panel cf-day-card" key={d.date} data-date={d.date} data-highlight={focused===d.date}>
         <div className="between">
           <h3>{label}</h3>
           <b className={(filtered?.pendingNet??d.change)>0?'green':''}>
-            {filtered && <small className="muted block">Outstanding</small>}{signed(filtered?.pendingNet??d.change)}
+            {filtered && <small className="muted block">Uncleared</small>}{signed(filtered?.pendingNet??d.change)}
           </b>
           {addButton}
         </div>
@@ -169,7 +177,7 @@ export function Checkbook({data,plan,today,selected,choose,timeRange,setRange,mo
           const moved=e.originalDate && e.originalDate!==e.instanceDate;
           return <div className="cf-posting" key={e.type+e.id+occurrenceKey(e)}>
             <button className="cf-mark" disabled={!canClear || e.isSkipped} aria-pressed={checked}
-              aria-label={(checked?'Mark outstanding ':'Mark cleared ')+e.name+' '+shortDate(d.date)}
+              aria-label={(checked?'Mark uncleared ':'Mark cleared ')+e.name+' '+shortDate(d.date)}
               onClick={()=>mark(e)}><span>{e.isSkipped?'–':checked?'✓':''}</span></button>
             <button className="event" onClick={()=>edit(e)}>
               <span>{e.name}<small>{[e.isSkipped?'Skipped':checked?'Cleared':d.date<today?'Uncleared':'Scheduled',moved?'Moved from '+shortDate(e.originalDate!):e.isOverride&&!e.isSkipped?'Edited':''].filter(Boolean).join(' · ')}</small></span>
@@ -194,7 +202,7 @@ export function Checkbook({data,plan,today,selected,choose,timeRange,setRange,mo
           <span>{d.recorded!=null?'Recorded close':'Close'} <strong className={tone(d.balance,data)}>{money(d.balance)}</strong></span>
         </div>
       </section>})}
-      {!matches.length && <p className="small py-6 text-center">{outstanding?'No outstanding entries this month.':'No entries for this period.'}</p>}
+      {!matches.length && <p className="small py-6 text-center" role="status">{compact?'No uncleared entries this month.':'No entries for this period.'}</p>}
     </div>
     {adding && <Modal title={'Add entry · '+dayText(adding)} onClose={()=>setAdding('')}>
       <div className="cf-form">
@@ -251,7 +259,7 @@ export function MoveEntry({event,data,plan,today,scope,close,save}:MoveProps) {
       </div>
       {valid ? <MoveImpact data={data} plan={plan} after={{...plan,...valid}} today={today} from={from} to={to}/> :
         <p className="small">{to===from || !to.startsWith(key)?'Choose a new date.':'This entry falls outside its schedule on that date. Choose another date.'}</p>}
-      {cleared(data.clearances,event) && <p className="small">Moving this entry marks it outstanding.</p>}
+      {cleared(data.clearances,event) && <p className="small">Moving this entry removes its cleared checkmark.</p>}
     </div>
     <div className="actions cf-instance-actions">
       <button className="plain" onClick={close}>Cancel</button>
@@ -264,7 +272,7 @@ export function MoveEntry({event,data,plan,today,scope,close,save}:MoveProps) {
 
 export function MoveImpact({data,plan,after,today,from,to}:{data:CashFlowData;plan:Budget;after:Budget;today:string;from:string;to:string}) {
   if (from===to||!to||!/^\d{4}-\d{2}-\d{2}$/.test(to)) return null;
-  if (parseDate(to)>addMonthsClamped(parseDate(today),180)) return <p className="muted">This date is beyond the 15-year Checkbook range.</p>;
+  if (parseDate(to)>addMonthsClamped(parseDate(today),180)) return <p className="muted">This date is beyond the 15-year range in Daily.</p>;
   const result=paymentImpact(data,plan,after,today,from,to);
   const show=(a?:number,b?:number)=>a==null||b==null?'—':a===b?money(a)+' unchanged':money(a)+' → '+money(b);
   return <section className="cf-move" aria-live="polite">

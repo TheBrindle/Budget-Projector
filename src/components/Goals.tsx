@@ -65,7 +65,7 @@ function GoalCard({status,props,expanded,open}:{status:ReturnType<typeof goalSta
     {!trial && expanded && <div className="cf-goal-more">
       {goal.note && <p className="small">{goal.note}</p>}
       <div>
-        {active && <p className="muted">Savings include transfers kept in Checkbook through {shortDate(today)}.</p>}
+        {active && <p className="muted">Savings include transfers kept in Daily through {shortDate(today)}.</p>}
         <div className="up">Planned this month<strong>{money(plannedThisMonth(goal,plan.expenses,today))}</strong></div>
         <div className="up">Projected by {shortDate(target)}<strong>{money(active?projectGoal(anchor,target).savedToday:anchor.savedSoFar)}</strong></div>
       </div>

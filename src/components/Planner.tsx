@@ -9,6 +9,7 @@ import type { Trial } from '@/lib/trials';
 const paths = {
   dashboard:'M3 17l6-7 4 4 8-9m-6 0h6v6M3 21h18',
   ledger:'M4 3h16v18H4zM8 8h8m-8 4h8m-8 4h4',
+  check:'M4 12l5 5L20 6',
   goals:'M21 12a9 9 0 1 1-9-9m4 9a4 4 0 1 1-4-4m0 4 9-9m-4 0v4h4',
   income:'M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
   expenses:'M12 15V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
@@ -23,7 +24,7 @@ export function Icon({name, size=18}: {name: keyof typeof paths; size?: number})
 export function Brand() {
   return <span className="cf-brand"><span><Icon name="dashboard" size={22}/></span>CashFlow</span>;
 }
-const tabs = {dashboard:'Forecast',ledger:'Checkbook',income:'Income',expenses:'Expenses',goals:'Goals'} as const;
+const tabs = {dashboard:'Forecast',ledger:'Daily',income:'Income',expenses:'Expenses',goals:'Goals'} as const;
 export type AppTab = keyof typeof tabs | 'settings';
 
 export function SettingsButton({active,open,disabled}:{active:boolean;open:()=>void;disabled:boolean}) {
